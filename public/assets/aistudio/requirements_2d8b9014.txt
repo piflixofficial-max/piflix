@@ -1,0 +1,21 @@
+# Core server (pinned)
+Flask==3.1.0
+Flask-SQLAlchemy==3.1.1
+Flask-Compress==1.15
+Werkzeug==3.1.0
+waitress==3.0.1
+tinytag==1.10.1
+mutagen>=1.47.0          # embedded lyrics (also written by the lyrics pipeline)
+requests==2.32.3
+numpy==2.1.2
+
+# Used by the other PiFlix modules (downloader_core, movie_core, jiosaavn_scanner, etc.)
+yt-dlp[default]>=2024.0.0
+spotipy>=2.23.0
+google-api-python-client>=2.100.0
+playwright>=1.40.0
+selenium>=4.16.0
+Pillow>=10.0.0
+pymupdf>=1.24.0          # optional: PDF Books covers + page counts (falls back to pypdf / file names)
+pypdf>=4.0.0             # optional: fallback for page counts when PyMuPDF is unavailable
+streamlit>=1.30.0

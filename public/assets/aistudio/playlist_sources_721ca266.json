@@ -1,0 +1,31 @@
+{
+  "sources": [
+    {
+      "url": "https://open.spotify.com/album/3RRSy7ypBCuUbPorgw6bO7?si=htr5-2VESh2vYEhWhx6-KQ",
+      "added": 1797058243.5218058,
+      "name": "Listen to Chapter IV - EP by Shubh",
+      "csv": "C:\\Users\\ASUS\\Downloads\\piflix\\playlists\\Listen to Chapter IV - EP by Shubh.csv",
+      "count": 4,
+      "last_sync": 1797080807.101176,
+      "error": null,
+      "platform": "spotify",
+      "owners": [
+        2
+      ]
+    },
+    {
+      "url": "https://open.spotify.com/album/3RRSy7ypBCuUbPorgw6bO7?si=bfA3FZ7DQAycl6dt2Q1V3Q",
+      "added": 1797080853.1815956,
+      "name": "Listen to Chapter IV - EP by Shubh",
+      "csv": "C:\\Users\\ASUS\\Downloads\\piflix\\playlists\\Listen to Chapter IV - EP by Shubh [2Q1V3Q].csv",
+      "count": 4,
+      "last_sync": 1797080913.602027,
+      "error": null,
+      "platform": "spotify",
+      "owners": [
+        1
+      ]
+    }
+  ],
+  "last_sync_all": 1797080807.1521614
+}

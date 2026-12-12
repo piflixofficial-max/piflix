@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">PiFlix</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_menu">Open navigation drawer</string>
+    <string name="cd_search">Search library</string>
+    <string name="cd_play_pause">Play or pause</string>
+    <string name="cd_next_track">Next track</string>
+    <string name="cd_prev_track">Previous track</string>
+    <string name="cd_favorite">Toggle favorite</string>
+    <string name="cd_download">Download offline</string>
+    <string name="cd_watch_party">Watch Party</string>
+    <string name="cd_lyrics">Synced lyrics</string>
+</resources>

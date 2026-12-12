@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="piflix_charcoal">#FF1F1F21</color>
+    <color name="piflix_parchment">#FFF4EFE8</color>
+    <color name="piflix_copper">#FFB87333</color>
+    <color name="piflix_cherry">#FFC1121F</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "PiFlix",
+  "description": "Native PiFlix media client for Music, Movies, Books, Watch Parties, and Android Auto",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

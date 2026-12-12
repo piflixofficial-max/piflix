@@ -1,0 +1,7 @@
+{
+  "scraper_python": "py -3.13",
+  "spotify_client_id": "",
+  "spotify_client_secret": "",
+  "youtube_api_key": "",
+  "tmdb_api_key": ""
+}
