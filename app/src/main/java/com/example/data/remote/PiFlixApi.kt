@@ -89,6 +89,9 @@ interface PiFlixApi {
   @POST("api/playlists/create")
   suspend fun createPlaylist(@Body body: CreatePlaylistRequest): OkResponseDto
 
+  @POST("api/music/import")
+  suspend fun importPlaylist(@Body body: ImportPlaylistRequest): OkResponseDto
+
   @POST("api/playlists/{id}/add")
   suspend fun addTrackToPlaylist(
     @Path("id") playlistId: Int,
@@ -131,6 +134,9 @@ interface PiFlixApi {
 
   @POST("api/books/rescan")
   suspend fun rescanBooks(): OkResponseDto
+
+  @POST("api/library/refresh")
+  suspend fun refreshLibrary(): OkResponseDto
 
   @POST("api/party/create")
   suspend fun createParty(@Body body: PartyCreateRequest): Response<WatchPartyStateDto>

@@ -166,9 +166,13 @@ class NetworkModule(context: Context) {
     if (pathOrUrl.isNullOrBlank()) return null
     if (pathOrUrl.startsWith("http://", ignoreCase = true) ||
       pathOrUrl.startsWith("https://", ignoreCase = true) ||
-      pathOrUrl.startsWith("file://", ignoreCase = true)
+      pathOrUrl.startsWith("file://", ignoreCase = true) ||
+      pathOrUrl.startsWith("content://", ignoreCase = true)
     ) {
       return pathOrUrl
+    }
+    if (pathOrUrl.startsWith("/") && java.io.File(pathOrUrl).exists()) {
+      return android.net.Uri.fromFile(java.io.File(pathOrUrl)).toString()
     }
     val base = activeBaseUrlRef.get()
     if (base.isBlank()) return null
@@ -197,15 +201,51 @@ class NetworkModule(context: Context) {
     private val MUTATING_METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
 
     fun extractCsrfFromHtml(html: String): String? {
-      val metaMatch = Regex("""<meta\s+name=["']csrf-token["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-        .find(html)
-        ?: Regex("""content=["']([^"']+)["'][^>]*name=["']csrf-token["']""", RegexOption.IGNORE_CASE).find(html)
-      if (metaMatch != null) return metaMatch.groupValues[1]
+      if (html.isBlank()) return null
 
-      val inputMatch = Regex("""name=["']csrf_token["'][^>]*value=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-        .find(html)
-        ?: Regex("""value=["']([^"']+)["'][^>]*name=["']csrf_token["']""", RegexOption.IGNORE_CASE).find(html)
-      return inputMatch?.groupValues?.getOrNull(1)
+      // 1. Meta tag patterns
+      val metaPatterns = listOf(
+        Regex("""<meta\s+name=["'](csrf-token|csrf_token|_csrf|xsrf-token|X-CSRF-Token|X-XSRF-TOKEN)["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+        Regex("""<meta\s+content=["']([^"']+)["']\s+name=["'](csrf-token|csrf_token|_csrf|xsrf-token|X-CSRF-Token|X-XSRF-TOKEN)["']""", RegexOption.IGNORE_CASE)
+      )
+      for (pattern in metaPatterns) {
+        val match = pattern.find(html)
+        if (match != null) {
+          val valGroup = match.groupValues.getOrNull(2)?.ifBlank { null } ?: match.groupValues.getOrNull(1)
+          if (!valGroup.isNullOrBlank() && !valGroup.contains("content", ignoreCase = true) && !valGroup.contains("name", ignoreCase = true)) {
+            return valGroup
+          }
+        }
+      }
+
+      // 2. Input/hidden field patterns
+      val inputPatterns = listOf(
+        Regex("""name=["'](csrf_token|_csrf|csrf|_token|csrfmiddlewaretoken|authenticity_token|token|_csrf_token|X-CSRF-Token)["'][^>]*value=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+        Regex("""value=["']([^"']+)["'][^>]*name=["'](csrf_token|_csrf|csrf|_token|csrfmiddlewaretoken|authenticity_token|token|_csrf_token|X-CSRF-Token)["']""", RegexOption.IGNORE_CASE),
+        Regex("""input[^>]*value=["']([^"']+)["'][^>]*name=["'](csrf|token|csrf_token|_csrf|authenticity_token)["']""", RegexOption.IGNORE_CASE),
+        Regex("""input[^>]*name=["'](csrf|token|csrf_token|_csrf|authenticity_token)["'][^>]*value=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+      )
+      for (pattern in inputPatterns) {
+        val match = pattern.find(html)
+        if (match != null) {
+          val valGroup = match.groupValues.getOrNull(2)?.ifBlank { null } ?: match.groupValues.getOrNull(1)
+          if (!valGroup.isNullOrBlank() && !valGroup.contains("name", ignoreCase = true) && !valGroup.contains("value", ignoreCase = true)) {
+            return valGroup
+          }
+        }
+      }
+
+      // 3. General catch-all for csrf or xsrf or token values
+      val generalMatch = Regex("""(csrf|xsrf|token)[^>]*value=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)
+        ?: Regex("""value=["']([^"']+)["'][^>]*(csrf|xsrf|token)""", RegexOption.IGNORE_CASE).find(html)
+      if (generalMatch != null) {
+        val v = generalMatch.groupValues.getOrNull(2)?.ifBlank { null } ?: generalMatch.groupValues.getOrNull(1)
+        if (!v.isNullOrBlank() && !v.contains("csrf", ignoreCase = true) && !v.contains("token", ignoreCase = true)) {
+          return v
+        }
+      }
+
+      return null
     }
 
     fun rewriteUrl(originalUrl: okhttp3.HttpUrl, rawBaseUrl: String): okhttp3.HttpUrl? {

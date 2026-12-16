@@ -819,26 +819,6 @@ def parse_series_info(file_path, lib_root=""):
         clean_show = re.sub(r'[_.]+', ' ', show_name).strip().title()
         return {'is_series': True, 'show_title': clean_show, 'season_num': 1, 'episode_num': episode}
 
-    # Pattern 3: Folder inspection fallback (/Show Name/Season 1/01.mkv)
-    rel_path = os.path.relpath(file_path, lib_root) if lib_root else file_path
-    parts = rel_path.split(os.sep)
-    if len(parts) >= 2:
-        season_match = 1
-        show_dir = None
-        for idx, part in enumerate(parts[:-1]):
-            s_m = re.search(r'\b(?:Season|Series|S)\s*(\d{1,2})\b', part, re.I)
-            if s_m:
-                season_match = int(s_m.group(1))
-                show_dir = parts[idx - 1] if idx > 0 else parts[0]
-                break
-        
-        ep_m = re.search(r'\b(?:Ep|Episode|E)[._\s\-]*(\d{1,3})\b', filename_no_ext, re.I) or re.search(r'(?:^|[._\s\-])(\d{1,3})(?:[._\s\-]|Path|$)', filename_no_ext)
-        if ep_m:
-            ep_num = int(ep_m.group(1))
-            show_name = show_dir or parts[0]
-            clean_show = re.sub(r'[_.]+', ' ', show_name).strip().title()
-            return {'is_series': True, 'show_title': clean_show, 'season_num': season_match, 'episode_num': ep_num}
-
     return {'is_series': False, 'show_title': None, 'season_num': None, 'episode_num': None}
 
 
@@ -1884,11 +1864,15 @@ def repair_library(refresh_tags=False):
         for item in MediaItem.query.filter(MediaItem.media_type == 'video').all():
             if item.file_path and os.path.exists(item.file_path):
                 s_info = parse_series_info(item.file_path, "")
-                if s_info['is_series']:
-                    item.is_series = True
-                    item.show_title = s_info['show_title']
-                    item.season_num = s_info['season_num']
-                    item.episode_num = s_info['episode_num']
+                item.is_series = s_info['is_series']
+                item.show_title = s_info['show_title']
+                item.season_num = s_info['season_num']
+                item.episode_num = s_info['episode_num']
+                if not s_info['is_series']:
+                    base_name = os.path.splitext(os.path.basename(item.file_path))[0]
+                    title, _ = parse_media_name(base_name)
+                    if title:
+                        item.title = title
 
             good = resolve_poster(item)
             if good and good != item.poster_path:

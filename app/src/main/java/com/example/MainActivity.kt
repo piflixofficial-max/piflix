@@ -431,6 +431,8 @@ private fun PiFlixMainExperience(
             when (page) {
               0 -> MusicTabContent(
                 audioTracks = uiState.audioTracks,
+                recentlyAddedTracks = uiState.recentlyAddedTracks,
+                recentlyListenedTracks = uiState.recentlyListenedTracks,
                 favoriteTracks = uiState.favoriteTracks,
                 smartMixes = uiState.smartMixes,
                 playlists = uiState.playlists,
@@ -443,6 +445,7 @@ private fun PiFlixMainExperience(
                 onOpenSmartMix = { viewModel.openSmartMix(it) },
                 onOpenPlaylist = { viewModel.openPlaylist(it) },
                 onCreatePlaylist = { viewModel.createPlaylist(it) },
+                onImportPlaylist = { viewModel.importPlaylist(it) },
                 onAddTrackToPlaylist = { plId, trId -> viewModel.addTrackToPlaylist(plId, trId) },
                 onToggleFavorite = { viewModel.toggleFavorite(it) },
                 onDownloadOffline = { viewModel.downloadMediaOffline(it) },
@@ -464,6 +467,7 @@ private fun PiFlixMainExperience(
                   viewModel.createWatchParty(vid.id, vid.title, "video")
                 },
                 onOpenWatchPartyLobby = { viewModel.openWatchPartyLobby() },
+                onRescanLibrary = { viewModel.refreshLibrary() },
                 bottomContentPadding = bottomPad
               )
 
@@ -522,6 +526,7 @@ private fun PiFlixMainExperience(
         if (!isSearchOpen) {
           MiniPlayerPill(
             playerState = playerState,
+            offlineMap = offlineMap,
             onTogglePlayPause = { viewModel.playerHolder.togglePlayPause() },
             onSkipNext = { viewModel.playerHolder.skipNext() },
             onExpand = { viewModel.openNowPlaying() }
@@ -590,6 +595,7 @@ private fun PiFlixMainExperience(
         ActiveOverlay.NowPlaying -> NowPlayingSheet(
           playerState = playerState,
           activeParty = uiState.activeParty,
+          offlineMap = offlineMap,
           onTogglePlayPause = { viewModel.playerHolder.togglePlayPause() },
           onSeekTo = { viewModel.playerHolder.seekTo(it) },
           onSkipNext = { viewModel.playerHolder.skipNext() },
@@ -633,6 +639,7 @@ private fun PiFlixMainExperience(
           onRemoveTrack = { plId, trId -> viewModel.removeTrackFromPlaylist(plId, trId) },
           onDeletePlaylist = { viewModel.deletePlaylist(it) },
           onDownload = { viewModel.downloadMediaOffline(it) },
+          onDownloadPlaylist = { viewModel.downloadPlaylistOffline(it) },
           onBack = { viewModel.closeOverlay() }
         )
 

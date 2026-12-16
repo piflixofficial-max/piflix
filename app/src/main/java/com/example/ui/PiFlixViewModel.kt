@@ -60,6 +60,8 @@ data class PiFlixUiState(
   val isLibraryLoading: Boolean = false,
   val libraryError: String? = null,
   val audioTracks: List<MediaItemDto> = emptyList(),
+  val recentlyAddedTracks: List<MediaItemDto> = emptyList(),
+  val recentlyListenedTracks: List<MediaItemDto> = emptyList(),
   val favoriteTracks: List<MediaItemDto> = emptyList(),
   val smartMixes: List<SmartMixDto> = emptyList(),
   val playlists: List<PlaylistDto> = emptyList(),
@@ -232,6 +234,8 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       _uiState.update { it.copy(isLibraryLoading = true, libraryError = null) }
       val audioRes = repo.getItems(tab = "audio", sort = "added")
+      val recentAddedRes = repo.getItems(tab = "audio", sort = "added", limit = 20)
+      val recentListenedRes = repo.getItems(tab = "audio", sort = "recent", limit = 20)
       val favRes = repo.getItems(tab = "favorites")
       val smartRes = repo.getSmartMixes()
       val playlistRes = repo.getPlaylists()
@@ -244,6 +248,8 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
           isLibraryLoading = false,
           libraryError = audioRes.exceptionOrNull()?.message,
           audioTracks = audioRes.getOrNull() ?: state.audioTracks,
+          recentlyAddedTracks = recentAddedRes.getOrNull() ?: state.recentlyAddedTracks,
+          recentlyListenedTracks = recentListenedRes.getOrNull() ?: state.recentlyListenedTracks,
           favoriteTracks = favRes.getOrNull()?.filter { it.mediaType == "audio" } ?: state.favoriteTracks,
           smartMixes = smartRes.getOrNull() ?: state.smartMixes,
           playlists = playlistRes.getOrNull() ?: state.playlists,
@@ -314,6 +320,21 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
         }
       }.onFailure { err ->
         showMessage(err.message ?: "Failed to create playlist")
+      }
+    }
+  }
+
+  fun importPlaylist(url: String) {
+    if (url.isBlank()) return
+    viewModelScope.launch {
+      repo.importPlaylist(url).onSuccess {
+        showMessage("Playlist import started...")
+        repo.getPlaylists().onSuccess { list ->
+          _uiState.update { it.copy(playlists = list) }
+        }
+        refreshAll()
+      }.onFailure { err ->
+        showMessage(err.message ?: "Failed to import playlist")
       }
     }
   }
@@ -537,6 +558,17 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun refreshLibrary() {
+    viewModelScope.launch {
+      repo.refreshLibrary().onSuccess {
+        refreshAll()
+        showMessage("Library rescanned")
+      }.onFailure {
+        showMessage(it.message ?: "Could not rescan library")
+      }
+    }
+  }
+
   // --- Stats ---
 
   fun openStats(period: String = _uiState.value.statsPeriod) {
@@ -677,6 +709,14 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       offlineRepo.enqueueMediaDownload(item, serverUrl)
       showMessage("Queued \"${item.title}\" for offline")
+    }
+  }
+
+  fun downloadPlaylistOffline(tracks: List<MediaItemDto>) {
+    val serverUrl = sessionState.value.baseUrl
+    viewModelScope.launch {
+      offlineRepo.enqueuePlaylistDownload(tracks, serverUrl)
+      showMessage("Queued playlist (${tracks.size} songs) for download one by one")
     }
   }
 

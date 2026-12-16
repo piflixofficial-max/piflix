@@ -60,7 +60,7 @@ class OfflineRepository(
         updatedAt = System.currentTimeMillis()
       )
     )
-    enqueueWorker(localKey, item.id, type, item.title, item.poster)
+    triggerQueueIfNeeded()
   }
 
   suspend fun enqueueBookDownload(
@@ -83,12 +83,54 @@ class OfflineRepository(
         updatedAt = System.currentTimeMillis()
       )
     )
-    enqueueWorker(localKey, book.id, "book", book.title, book.cover)
+    triggerQueueIfNeeded()
+  }
+
+  suspend fun enqueuePlaylistDownload(
+    tracks: List<MediaItemDto>,
+    serverUrl: String
+  ) {
+    if (tracks.isEmpty()) return
+    for (item in tracks) {
+      val type = if (item.mediaType == "video") "video" else "audio"
+      val localKey = keyFor(type, item.id)
+      val subtitle = item.artist ?: "Unknown Artist"
+      val existing = dao.getByKey(localKey)
+      if (existing?.status == OfflineStatus.COMPLETED) continue
+
+      dao.upsert(
+        OfflineMediaEntity(
+          localKey = localKey,
+          itemId = item.id,
+          mediaType = type,
+          title = item.title,
+          subtitle = subtitle,
+          albumOrMeta = item.album.orEmpty(),
+          serverUrl = serverUrl,
+          durationSeconds = item.duration ?: 0.0,
+          status = OfflineStatus.QUEUED,
+          progressPercent = 0,
+          updatedAt = System.currentTimeMillis()
+        )
+      )
+    }
+    triggerQueueIfNeeded()
   }
 
   suspend fun retryDownload(entity: OfflineMediaEntity) {
     dao.updateProgress(entity.localKey, OfflineStatus.QUEUED, 0, null)
-    enqueueWorker(entity.localKey, entity.itemId, entity.mediaType, entity.title, null)
+    triggerQueueIfNeeded()
+  }
+
+  suspend fun triggerQueueIfNeeded() {
+    val downloading = dao.hasDownloading()
+    if (downloading > 0) return
+
+    val next = dao.getNextQueued()
+    if (next != null) {
+      workManager.cancelUniqueWork("download_${next.localKey}")
+      enqueueWorker(next.localKey, next.itemId, next.mediaType, next.title, null)
+    }
   }
 
   suspend fun deleteOffline(localKey: String) {

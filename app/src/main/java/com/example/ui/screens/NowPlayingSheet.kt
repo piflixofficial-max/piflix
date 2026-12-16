@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import com.example.data.local.OfflineMediaEntity
 import com.example.data.remote.MediaItemDto
 import com.example.data.remote.WatchPartyStateDto
 import com.example.data.repository.PiFlixRepository
@@ -84,6 +85,7 @@ import com.example.ui.theme.LocalPiFlixColors
 @Composable
 fun MiniPlayerPill(
   playerState: MusicPlayerUiState,
+  offlineMap: Map<String, OfflineMediaEntity> = emptyMap(),
   onTogglePlayPause: () -> Unit,
   onSkipNext: () -> Unit,
   onExpand: () -> Unit,
@@ -118,6 +120,7 @@ fun MiniPlayerPill(
       ) {
         PiFlixArtwork(
           remotePathOrUrl = track.poster ?: "/api/poster/${track.id}?w=200",
+          localFilePath = offlineMap["audio_${track.id}"]?.localCoverPath,
           contentDescription = track.title,
           fallbackIcon = Icons.Rounded.MusicNote,
           modifier = Modifier
@@ -185,6 +188,7 @@ fun MiniPlayerPill(
 fun NowPlayingSheet(
   playerState: MusicPlayerUiState,
   activeParty: WatchPartyStateDto?,
+  offlineMap: Map<String, OfflineMediaEntity> = emptyMap(),
   onTogglePlayPause: () -> Unit,
   onSeekTo: (Long) -> Unit,
   onSkipNext: () -> Unit,
@@ -315,6 +319,7 @@ fun NowPlayingSheet(
             ) {
               PiFlixArtwork(
                 remotePathOrUrl = track.poster ?: "/api/poster/${track.id}?w=720",
+                localFilePath = offlineMap["audio_${track.id}"]?.localCoverPath,
                 contentDescription = track.title,
                 fallbackIcon = Icons.Rounded.MusicNote,
                 modifier = Modifier.fillMaxSize()
@@ -529,6 +534,7 @@ fun NowPlayingSheet(
                   ) {
                     PiFlixArtwork(
                       remotePathOrUrl = qTrack.poster ?: "/api/poster/${qTrack.id}?w=160",
+                      localFilePath = offlineMap["audio_${qTrack.id}"]?.localCoverPath,
                       contentDescription = qTrack.title,
                       modifier = Modifier
                         .size(44.dp)

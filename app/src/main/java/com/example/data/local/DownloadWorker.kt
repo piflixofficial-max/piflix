@@ -6,8 +6,14 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.PiFlixApplication
 import com.example.R
@@ -145,6 +151,7 @@ class DownloadWorker(
         updatedAt = System.currentTimeMillis()
       )
       dao.upsert(updated)
+      enqueueNext(dao)
       Result.success()
     } catch (e: Exception) {
       mediaPart.delete()
@@ -154,7 +161,38 @@ class DownloadWorker(
         progress = 0,
         error = e.message ?: "Download failed"
       )
+      enqueueNext(dao)
       Result.failure()
+    }
+  }
+
+  private suspend fun enqueueNext(dao: OfflineMediaDao) {
+    runCatching {
+      val next = dao.getNextQueued()
+      if (next != null) {
+        val workManager = WorkManager.getInstance(applicationContext)
+        val input = Data.Builder()
+          .putString(KEY_LOCAL_KEY, next.localKey)
+          .putInt(KEY_ITEM_ID, next.itemId)
+          .putString(KEY_MEDIA_TYPE, next.mediaType)
+          .putString(KEY_TITLE, next.title)
+          .build()
+
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+          .setInputData(input)
+          .setConstraints(
+            Constraints.Builder()
+              .setRequiredNetworkType(NetworkType.CONNECTED)
+              .build()
+          )
+          .build()
+
+        workManager.enqueueUniqueWork(
+          "download_${next.localKey}",
+          ExistingWorkPolicy.REPLACE,
+          request
+        )
+      }
     }
   }
 

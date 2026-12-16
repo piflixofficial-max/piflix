@@ -156,15 +156,35 @@ data class LoudnessResponseDto(
 data class PlaylistDto(
   val id: Int,
   val name: String,
-  @Json(name = "track_count") val trackCount: Int = 0,
-  val poster: String? = null
-)
+  @Json(name = "count") val count: Int = 0,
+  @Json(name = "track_count") val trackCountLegacy: Int = 0,
+  val poster: String? = null,
+  @Json(name = "posters") val posters: List<String>? = null
+) {
+  val trackCount: Int
+    get() = if (count > 0) count else trackCountLegacy
+}
 
 @JsonClass(generateAdapter = true)
 data class PlaylistDetailDto(
   val id: Int,
   val name: String,
-  val tracks: List<MediaItemDto> = emptyList()
+  val tracks: List<MediaItemDto> = emptyList(),
+  val poster: String? = null,
+  @Json(name = "posters") val posters: List<String>? = null
+) {
+  val effectivePosters: List<String>
+    get() {
+      val p = posters?.filter { it.isNotBlank() }.orEmpty()
+      if (p.isNotEmpty()) return p
+      if (!poster.isNullOrBlank()) return listOf(poster)
+      return tracks.mapNotNull { it.poster?.takeIf { u -> u.isNotBlank() } }.distinct().take(4)
+    }
+}
+
+@JsonClass(generateAdapter = true)
+data class ImportPlaylistRequest(
+  val url: String
 )
 
 @JsonClass(generateAdapter = true)

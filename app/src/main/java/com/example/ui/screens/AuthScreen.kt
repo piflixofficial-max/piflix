@@ -507,7 +507,7 @@ fun AuthScreen(
       SessionPreferences.normalizeServerUrl(serverUrl)
         .ifBlank { SessionPreferences.DEFAULT_SERVER_URL }
     }
-    WebLoginCaptureDialog(
+    WebLoginCaptureOverlay(
       baseUrl = targetUrl,
       onVerifyCookie = { cookie ->
         scope.launch {
@@ -523,7 +523,7 @@ fun AuthScreen(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun WebLoginCaptureDialog(
+private fun WebLoginCaptureOverlay(
   baseUrl: String,
   onVerifyCookie: (String) -> Unit,
   onCheckCookieSuspend: suspend (String) -> Boolean,
@@ -534,9 +534,9 @@ private fun WebLoginCaptureDialog(
   LaunchedEffect(baseUrl) {
     val cm = CookieManager.getInstance()
     while (isActive) {
-      delay(1400L)
+      delay(1200L)
       val cookie = cm.getCookie(baseUrl).orEmpty()
-      if (cookie.contains("session=")) {
+      if (cookie.isNotBlank()) {
         val ok = onCheckCookieSuspend(cookie)
         if (ok) {
           onDismiss()
@@ -546,78 +546,77 @@ private fun WebLoginCaptureDialog(
     }
   }
 
-  Dialog(
-    onDismissRequest = onDismiss,
-    properties = DialogProperties(usePlatformDefaultWidth = false)
+  Surface(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(MaterialTheme.colorScheme.background),
+    color = MaterialTheme.colorScheme.background
   ) {
-    Surface(
-      modifier = Modifier
-        .fillMaxSize()
-        .statusBarsPadding()
-        .navigationBarsPadding(),
-      color = MaterialTheme.colorScheme.background
-    ) {
-      Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "Sign In on Pi Flix Website",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-              text = "Sign in below — the native app syncs automatically",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-          }
-          TextButton(
-            enabled = !isSyncing,
-            onClick = {
-              isSyncing = true
-              val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
-              onVerifyCookie(cookie)
-              isSyncing = false
-            }
-          ) {
-            Text("Sync Now")
-          }
-          IconButton(onClick = onDismiss) {
-            Icon(Icons.Rounded.Close, contentDescription = "Close website sign-in")
-          }
+    Column(modifier = Modifier.fillMaxSize()) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Sign In on Pi Flix Website",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground
+          )
+          Text(
+            text = "Sign in below — the native app syncs automatically",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
         }
+        TextButton(
+          enabled = !isSyncing,
+          onClick = {
+            isSyncing = true
+            val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
+            onVerifyCookie(cookie)
+            isSyncing = false
+          }
+        ) {
+          Text("Sync Now")
+        }
+        IconButton(onClick = onDismiss) {
+          Icon(Icons.Rounded.Close, contentDescription = "Close website sign-in")
+        }
+      }
 
-        AndroidView(
-          factory = { ctx ->
-            WebView(ctx).apply {
-              val cm = CookieManager.getInstance()
-              cm.setAcceptCookie(true)
-              cm.setAcceptThirdPartyCookies(this, true)
-              settings.javaScriptEnabled = true
-              settings.domStorageEnabled = true
-              webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                  super.onPageFinished(view, url)
-                  val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
-                  if (cookie.contains("session=")) {
-                    onVerifyCookie(cookie)
-                  }
+      AndroidView(
+        factory = { ctx ->
+          WebView(ctx).apply {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(this, true)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            webViewClient = object : WebViewClient() {
+              override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                val cookie = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
+                if (cookie.isNotBlank()) {
+                  onVerifyCookie(cookie)
                 }
               }
-              loadUrl(baseUrl)
             }
-          },
-          modifier = Modifier
-            .weight(1f)
-            .fillMaxWidth()
-        )
-      }
+            loadUrl(baseUrl)
+          }
+        },
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth()
+      )
     }
   }
 }

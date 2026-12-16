@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -44,10 +46,12 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +87,8 @@ enum class MusicSubFilter(val label: String) {
 @Composable
 fun MusicTabContent(
   audioTracks: List<MediaItemDto>,
+  recentlyAddedTracks: List<MediaItemDto>,
+  recentlyListenedTracks: List<MediaItemDto>,
   favoriteTracks: List<MediaItemDto>,
   smartMixes: List<SmartMixDto>,
   playlists: List<PlaylistDto>,
@@ -95,6 +101,7 @@ fun MusicTabContent(
   onOpenSmartMix: (SmartMixDto) -> Unit,
   onOpenPlaylist: (PlaylistDto) -> Unit,
   onCreatePlaylist: (String) -> Unit,
+  onImportPlaylist: (String) -> Unit,
   onAddTrackToPlaylist: (Int, Int) -> Unit,
   onToggleFavorite: (Int) -> Unit,
   onDownloadOffline: (MediaItemDto) -> Unit,
@@ -102,6 +109,7 @@ fun MusicTabContent(
   bottomContentPadding: androidx.compose.ui.unit.Dp
 ) {
   var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
+  var showImportPlaylistDialog by rememberSaveable { mutableStateOf(false) }
   var addTargetTrack by remember { mutableStateOf<MediaItemDto?>(null) }
 
   val favIds = remember(favoriteTracks) { favoriteTracks.map { it.id }.toSet() }
@@ -113,6 +121,16 @@ fun MusicTabContent(
       onConfirm = { name ->
         showCreatePlaylistDialog = false
         onCreatePlaylist(name)
+      }
+    )
+  }
+
+  if (showImportPlaylistDialog) {
+    ImportPlaylistDialog(
+      onDismiss = { showImportPlaylistDialog = false },
+      onConfirm = { url ->
+        showImportPlaylistDialog = false
+        onImportPlaylist(url)
       }
     )
   }
@@ -271,13 +289,23 @@ fun MusicTabContent(
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground
           )
-          TextButton(
-            onClick = { showCreatePlaylistDialog = true },
-            modifier = Modifier.testTag("create_playlist_button")
-          ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("New")
+          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(
+              onClick = { showImportPlaylistDialog = true },
+              modifier = Modifier.testTag("import_playlist_button")
+            ) {
+              Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Import")
+            }
+            TextButton(
+              onClick = { showCreatePlaylistDialog = true },
+              modifier = Modifier.testTag("create_playlist_button")
+            ) {
+              Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("New")
+            }
           }
         }
       }
@@ -320,9 +348,9 @@ fun MusicTabContent(
                   .testTag("playlist_card_${pl.id}")
               ) {
                 Column(modifier = Modifier.padding(10.dp)) {
-                  PiFlixArtwork(
-                    remotePathOrUrl = pl.poster,
-                    contentDescription = pl.name,
+                  PlaylistArtworkView(
+                    posters = pl.posters,
+                    singlePoster = pl.poster,
                     fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
                     modifier = Modifier
                       .fillMaxWidth()
@@ -344,6 +372,50 @@ fun MusicTabContent(
                 }
               }
             }
+          }
+        }
+      }
+    }
+
+    // Recently Added Row
+    if (selectedFilter == MusicSubFilter.ALL && recentlyAddedTracks.isNotEmpty()) {
+      item {
+        SectionHeader(title = "Recently Added", trailing = "${recentlyAddedTracks.size} new")
+      }
+      item {
+        LazyRow(
+          contentPadding = PaddingValues(horizontal = 16.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          items(recentlyAddedTracks, key = { it.id }) { track ->
+            val globalIdx = audioTracks.indexOfFirst { it.id == track.id }.let { if (it < 0) 0 else it }
+            TrackHorizontalCard(
+              track = track,
+              isCurrent = currentPlayingId == track.id,
+              onClick = { onPlayQueue(audioTracks.ifEmpty { recentlyAddedTracks }, globalIdx) }
+            )
+          }
+        }
+      }
+    }
+
+    // Recently Listened Row
+    if (selectedFilter == MusicSubFilter.ALL && recentlyListenedTracks.isNotEmpty()) {
+      item {
+        SectionHeader(title = "Recently Listened", trailing = "Suggested")
+      }
+      item {
+        LazyRow(
+          contentPadding = PaddingValues(horizontal = 16.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          items(recentlyListenedTracks, key = { it.id }) { track ->
+            val globalIdx = audioTracks.indexOfFirst { it.id == track.id }.let { if (it < 0) 0 else it }
+            TrackHorizontalCard(
+              track = track,
+              isCurrent = currentPlayingId == track.id,
+              onClick = { onPlayQueue(audioTracks.ifEmpty { recentlyListenedTracks }, globalIdx) }
+            )
           }
         }
       }
@@ -603,6 +675,7 @@ fun PlaylistDetailOverlay(
   onRemoveTrack: (Int, Int) -> Unit,
   onDeletePlaylist: (Int) -> Unit,
   onDownload: (MediaItemDto) -> Unit,
+  onDownloadPlaylist: (List<MediaItemDto>) -> Unit,
   onBack: () -> Unit
 ) {
   SwipeBackContainer(onBack = onBack) {
@@ -640,6 +713,74 @@ fun PlaylistDetailOverlay(
           modifier = Modifier.fillMaxSize().navigationBarsPadding(),
           contentPadding = PaddingValues(bottom = 110.dp)
         ) {
+          item {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+              PlaylistArtworkView(
+                posters = detail.effectivePosters,
+                singlePoster = detail.poster,
+                modifier = Modifier
+                  .size(180.dp)
+                  .clip(RoundedCornerShape(20.dp))
+              )
+              Spacer(modifier = Modifier.height(16.dp))
+              Text(
+                text = detail.name,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+              )
+              Spacer(modifier = Modifier.height(4.dp))
+              Text(
+                text = "${detail.tracks.size} songs",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+              Spacer(modifier = Modifier.height(16.dp))
+              if (detail.tracks.isNotEmpty()) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Button(
+                    onClick = { onPlayQueue(detail.tracks, 0) },
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                  ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Play")
+                  }
+                  OutlinedButton(
+                    onClick = { onPlayQueue(detail.tracks.shuffled(), 0) },
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                  ) {
+                    Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Shuffle")
+                  }
+                  OutlinedButton(
+                    onClick = {
+                      onDownloadPlaylist(detail.tracks)
+                    },
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                  ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Download")
+                  }
+                }
+              }
+            }
+          }
+
           itemsIndexed(detail.tracks, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
             TrackRowCard(
               track = track,
@@ -762,6 +903,157 @@ fun AddToPlaylistDialog(
     confirmButton = {},
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("Close") }
+    }
+  )
+}
+
+@Composable
+private fun TrackHorizontalCard(
+  track: MediaItemDto,
+  isCurrent: Boolean,
+  onClick: () -> Unit
+) {
+  Surface(
+    shape = RoundedCornerShape(18.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+    modifier = Modifier
+      .width(140.dp)
+      .clickable(onClick = onClick)
+  ) {
+    Column(modifier = Modifier.padding(10.dp)) {
+      PiFlixArtwork(
+        remotePathOrUrl = track.poster,
+        contentDescription = track.title,
+        fallbackIcon = Icons.Rounded.MusicNote,
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(100.dp)
+          .clip(RoundedCornerShape(12.dp))
+      )
+      Spacer(modifier = Modifier.height(8.dp))
+      Text(
+        text = track.title,
+        style = MaterialTheme.typography.titleSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+      Text(
+        text = track.artist?.ifBlank { "Unknown Artist" } ?: "Unknown Artist",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+  }
+}
+
+@Composable
+fun PlaylistArtworkView(
+  posters: List<String>?,
+  singlePoster: String?,
+  fallbackIcon: ImageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+  modifier: Modifier = Modifier
+) {
+  val resolvedPosters = remember(posters, singlePoster) {
+    val list = posters?.filter { it.isNotBlank() }.orEmpty()
+    if (list.isNotEmpty()) list else singlePoster?.takeIf { it.isNotBlank() }?.let { listOf(it) }.orEmpty()
+  }
+
+  Box(
+    modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+    contentAlignment = Alignment.Center
+  ) {
+    when {
+      resolvedPosters.size >= 4 -> {
+        Column(modifier = Modifier.fillMaxSize()) {
+          Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            PiFlixArtwork(remotePathOrUrl = resolvedPosters[0], contentDescription = null, modifier = Modifier.weight(1f).fillMaxHeight())
+            PiFlixArtwork(remotePathOrUrl = resolvedPosters[1], contentDescription = null, modifier = Modifier.weight(1f).fillMaxHeight())
+          }
+          Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            PiFlixArtwork(remotePathOrUrl = resolvedPosters[2], contentDescription = null, modifier = Modifier.weight(1f).fillMaxHeight())
+            PiFlixArtwork(remotePathOrUrl = resolvedPosters[3], contentDescription = null, modifier = Modifier.weight(1f).fillMaxHeight())
+          }
+        }
+      }
+      resolvedPosters.size in 2..3 -> {
+        val p0 = resolvedPosters[0]
+        val p1 = resolvedPosters[1]
+        val p2 = resolvedPosters[2]
+        Column(modifier = Modifier.fillMaxSize()) {
+          Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            PiFlixArtwork(remotePathOrUrl = p0, contentDescription = null, modifier = Modifier.weight(1f).fillMaxHeight())
+            PiFlixArtwork(remotePathOrUrl = p1, contentDescription = null, modifier = Modifier.weight(1f).fillMaxHeight())
+          }
+          Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            PiFlixArtwork(remotePathOrUrl = p2, contentDescription = null, modifier = Modifier.weight(1f).fillMaxHeight())
+            PiFlixArtwork(remotePathOrUrl = p0, contentDescription = null, modifier = Modifier.weight(1f).fillMaxHeight())
+          }
+        }
+      }
+      resolvedPosters.size == 1 -> {
+        PiFlixArtwork(
+          remotePathOrUrl = resolvedPosters[0],
+          contentDescription = null,
+          fallbackIcon = fallbackIcon,
+          modifier = Modifier.fillMaxSize()
+        )
+      }
+      else -> {
+        Box(
+          modifier = Modifier.fillMaxSize(),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = fallbackIcon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun ImportPlaylistDialog(
+  onDismiss: () -> Unit,
+  onConfirm: (String) -> Unit
+) {
+  var urlText by rememberSaveable { mutableStateOf("") }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Import Playlist") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          "Paste a Spotify or YouTube playlist link below. The server will automatically import and match its tracks.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+          value = urlText,
+          onValueChange = { urlText = it },
+          label = { Text("Playlist URL") },
+          placeholder = { Text("https://open.spotify.com/playlist/...") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth()
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onConfirm(urlText) },
+        enabled = urlText.isNotBlank()
+      ) {
+        Text("Import")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel") }
     }
   )
 }

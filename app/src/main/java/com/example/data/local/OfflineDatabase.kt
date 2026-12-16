@@ -61,6 +61,12 @@ interface OfflineMediaDao {
   @Query("SELECT * FROM offline_media WHERE status = 'COMPLETED' AND mediaType = 'audio' ORDER BY title ASC")
   suspend fun getCompletedAudioSync(): List<OfflineMediaEntity>
 
+  @Query("SELECT * FROM offline_media WHERE status = 'QUEUED' ORDER BY updatedAt ASC LIMIT 1")
+  suspend fun getNextQueued(): OfflineMediaEntity?
+
+  @Query("SELECT COUNT(*) FROM offline_media WHERE status = 'DOWNLOADING'")
+  suspend fun hasDownloading(): Int
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsert(entity: OfflineMediaEntity)
 

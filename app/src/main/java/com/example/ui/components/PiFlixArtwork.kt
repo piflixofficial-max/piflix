@@ -41,8 +41,16 @@ fun PiFlixArtwork(
   val context = LocalContext.current
   val app = remember(context) { context.applicationContext as PiFlixApplication }
   val dataModel: Any? = remember(remotePathOrUrl, localFilePath) {
-    val localFile = localFilePath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
-    localFile ?: app.networkModule.resolveUrl(remotePathOrUrl)
+    val directLocal = localFilePath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() && it.length() > 0 }
+    if (directLocal != null) {
+      directLocal
+    } else if (!remotePathOrUrl.isNullOrBlank() && remotePathOrUrl.startsWith("/") && File(remotePathOrUrl).exists()) {
+      File(remotePathOrUrl)
+    } else if (!remotePathOrUrl.isNullOrBlank() && remotePathOrUrl.startsWith("file://")) {
+      remotePathOrUrl
+    } else {
+      app.networkModule.resolveUrl(remotePathOrUrl)
+    }
   }
 
   Box(

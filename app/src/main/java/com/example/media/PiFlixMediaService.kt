@@ -226,6 +226,20 @@ class PiFlixMediaService : MediaLibraryService() {
       }
       return future
     }
+
+    override fun onSearch(
+      session: MediaLibrarySession,
+      browser: MediaSession.ControllerInfo,
+      query: String,
+      params: LibraryParams?
+    ): ListenableFuture<LibraryResult<Void>> {
+      serviceScope.launch {
+        val q = query.trim()
+        val count = app.repository.getItems(tab = "audio", query = q, limit = 30).getOrNull()?.size ?: 0
+        session.notifySearchResultChanged(browser, query, count, params)
+      }
+      return Futures.immediateFuture(LibraryResult.ofVoid())
+    }
   }
 
   private suspend fun resolveChildren(parentId: String): List<MediaItem> {
@@ -233,6 +247,7 @@ class PiFlixMediaService : MediaLibraryService() {
       parentId == ROOT_ID -> listOf(
         browsableFolder(FOLDER_SMART_MIXES, "Smart Mixes", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
         browsableFolder(FOLDER_PLAYLISTS, "Playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
+        browsableFolder(FOLDER_RECENTLY_ADDED, "Recently Added", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
         browsableFolder(FOLDER_FAVORITES, "Favorites", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
         browsableFolder(FOLDER_OFFLINE, "Offline Downloads", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS)
       )
@@ -275,6 +290,14 @@ class PiFlixMediaService : MediaLibraryService() {
           trackCache[dto.id] = dto
           dtoToMediaItem(dto)
         }
+      }
+
+      parentId == FOLDER_RECENTLY_ADDED -> {
+        app.repository.getItems(tab = "audio", sort = "added", limit = 30).getOrNull().orEmpty()
+          .mapNotNull { dto ->
+            trackCache[dto.id] = dto
+            dtoToMediaItem(dto)
+          }
       }
 
       parentId == FOLDER_FAVORITES -> {
@@ -392,6 +415,7 @@ class PiFlixMediaService : MediaLibraryService() {
     const val ROOT_ID = "piflix_root"
     const val FOLDER_SMART_MIXES = "folder_smart_mixes"
     const val FOLDER_PLAYLISTS = "folder_playlists"
+    const val FOLDER_RECENTLY_ADDED = "folder_recently_added"
     const val FOLDER_FAVORITES = "folder_favorites"
     const val FOLDER_OFFLINE = "folder_offline"
 

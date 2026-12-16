@@ -94,6 +94,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -153,7 +154,11 @@ fun VideoPlayerScreen(
   val exoPlayer = remember {
     val okFactory = OkHttpDataSource.Factory(app.networkModule.okHttpClient)
     val dsFactory = DefaultDataSource.Factory(context, okFactory)
+    val loadControl = DefaultLoadControl.Builder()
+      .setBufferDurationsMs(15_000, 50_000, 2_500, 5_000)
+      .build()
     ExoPlayer.Builder(context)
+      .setLoadControl(loadControl)
       .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
       .build()
   }

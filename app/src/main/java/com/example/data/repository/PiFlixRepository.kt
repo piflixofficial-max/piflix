@@ -252,21 +252,51 @@ class PiFlixRepository(
         })
         .build()
 
-      val homeHtml = formClient.newCall(
-        Request.Builder().url("$normalizedUrl/").get().build()
+      // 1. Fetch login page or home page to get CSRF token and cookies
+      val html = formClient.newCall(
+        Request.Builder().url("$normalizedUrl/login").get().build()
       ).execute().use { it.body?.string().orEmpty() }
-      val csrfToken = NetworkModule.extractCsrfFromHtml(homeHtml).orEmpty()
 
-      val form = okhttp3.FormBody.Builder()
-        .add("csrf_token", csrfToken)
+      var csrfToken = NetworkModule.extractCsrfFromHtml(html)
+      if (csrfToken.isNullOrBlank()) {
+        val homeHtml = formClient.newCall(
+          Request.Builder().url("$normalizedUrl/").get().build()
+        ).execute().use { it.body?.string().orEmpty() }
+        csrfToken = NetworkModule.extractCsrfFromHtml(homeHtml)
+      }
+
+      if (csrfToken.isNullOrBlank()) {
+        csrfToken = cookieMap["XSRF-TOKEN"]?.value
+          ?: cookieMap["csrf_token"]?.value
+          ?: cookieMap["_csrf"]?.value
+          ?: cookieMap["csrf"]?.value
+      }
+
+      val tokenVal = csrfToken ?: ""
+
+      val formBuilder = okhttp3.FormBody.Builder()
         .add("username", username)
         .add("password", password)
         .add("remember", "1")
-        .build()
 
-      formClient.newCall(
-        Request.Builder().url("$normalizedUrl/login").post(form).build()
-      ).execute().close()
+      if (tokenVal.isNotBlank()) {
+        formBuilder.add("csrf_token", tokenVal)
+        formBuilder.add("_csrf", tokenVal)
+        formBuilder.add("csrf", tokenVal)
+        formBuilder.add("_token", tokenVal)
+        formBuilder.add("csrfmiddlewaretoken", tokenVal)
+      }
+
+      val postReqBuilder = Request.Builder()
+        .url("$normalizedUrl/login")
+        .post(formBuilder.build())
+
+      if (tokenVal.isNotBlank()) {
+        postReqBuilder.header("X-CSRF-Token", tokenVal)
+        postReqBuilder.header("X-XSRF-TOKEN", tokenVal)
+      }
+
+      formClient.newCall(postReqBuilder.build()).execute().close()
 
       val cookieHeader = cookieMap.values.joinToString("; ") { "${it.name}=${it.value}" }
       if (cookieHeader.isBlank()) return false
@@ -406,6 +436,13 @@ class PiFlixRepository(
     }
   }
 
+  suspend fun importPlaylist(url: String): Result<Unit> = withContext(Dispatchers.IO) {
+    runCatching {
+      val res = api.importPlaylist(com.example.data.remote.ImportPlaylistRequest(url.trim()))
+      if (res.success == false) throw IllegalStateException(res.error ?: "Could not import playlist")
+    }
+  }
+
   suspend fun addTrackToPlaylist(playlistId: Int, trackId: Int): Result<Unit> = withContext(Dispatchers.IO) {
     runCatching {
       val res = api.addTrackToPlaylist(playlistId, PlaylistTrackRequest(trackId))
@@ -459,17 +496,34 @@ class PiFlixRepository(
   }
 
   suspend fun getLyrics(trackId: Int): Result<LyricsResponseDto> = withContext(Dispatchers.IO) {
-    // Check offline cache first
     val offline = offlineDao.getByItem(trackId, "audio")
     if (offline != null && offline.localLyricsJson.isNotBlank()) {
       val cached = runCatching {
         network.moshi.adapter(LyricsResponseDto::class.java).fromJson(offline.localLyricsJson)
       }.getOrNull()
-      if (cached != null && cached.found) {
+      if (cached != null && (cached.found || cached.lines.isNotEmpty())) {
         return@withContext Result.success(cached)
       }
     }
-    runCatching { api.getLyrics(trackId) }
+    val remoteResult = runCatching { api.getLyrics(trackId) }
+    val remoteLyrics = remoteResult.getOrNull()
+    if (remoteLyrics != null && (remoteLyrics.found || remoteLyrics.lines.isNotEmpty()) && offline != null) {
+      val json = runCatching {
+        network.moshi.adapter(LyricsResponseDto::class.java).toJson(remoteLyrics)
+      }.getOrNull()
+      if (!json.isNullOrBlank()) {
+        offlineDao.upsert(offline.copy(localLyricsJson = json, updatedAt = System.currentTimeMillis()))
+      }
+    }
+    if (remoteResult.isFailure && offline != null && offline.localLyricsJson.isNotBlank()) {
+      val fallbackCached = runCatching {
+        network.moshi.adapter(LyricsResponseDto::class.java).fromJson(offline.localLyricsJson)
+      }.getOrNull()
+      if (fallbackCached != null) {
+        return@withContext Result.success(fallbackCached)
+      }
+    }
+    remoteResult
   }
 
   suspend fun analyzeLoudness(trackId: Int): LoudnessResponseDto? = withContext(Dispatchers.IO) {
@@ -563,6 +617,10 @@ class PiFlixRepository(
 
   suspend fun rescanBooks(): Result<Boolean> = withContext(Dispatchers.IO) {
     runCatching { api.rescanBooks().ok }
+  }
+
+  suspend fun refreshLibrary(): Result<Boolean> = withContext(Dispatchers.IO) {
+    runCatching { api.refreshLibrary().ok }
   }
 
   suspend fun uploadBookPdf(uri: Uri): Result<String> = withContext(Dispatchers.IO) {

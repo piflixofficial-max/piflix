@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -87,8 +88,13 @@ fun WatchTabContent(
   onDownloadVideo: (MediaItemDto) -> Unit,
   onStartWatchParty: (MediaItemDto) -> Unit,
   onOpenWatchPartyLobby: () -> Unit,
+  onRescanLibrary: () -> Unit,
   bottomContentPadding: Dp
 ) {
+  androidx.compose.runtime.LaunchedEffect(Unit) {
+    onRescanLibrary()
+  }
+
   var filter by rememberSaveable { mutableStateOf(WatchFilter.ALL) }
   val filtered = remember(videoItems, filter) {
     when (filter) {
@@ -140,6 +146,17 @@ fun WatchTabContent(
               },
               label = { Text("Watch Party") },
               modifier = Modifier.testTag("watch_party_chip")
+            )
+          }
+          item {
+            FilterChip(
+              selected = false,
+              onClick = onRescanLibrary,
+              leadingIcon = {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+              },
+              label = { Text("Rescan") },
+              modifier = Modifier.testTag("rescan_library_chip")
             )
           }
         }
@@ -386,6 +403,16 @@ private fun VideoPosterCard(
               )
             }
           }
+        }
+        if (!item.isAvailable) {
+          StatusPillBadge(
+            text = "UNAVAILABLE",
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .padding(8.dp)
+          )
         }
         Column(
           modifier = Modifier
