@@ -139,7 +139,19 @@ class NetworkModule(context: Context) {
 
   val imageLoader: ImageLoader = ImageLoader.Builder(context.applicationContext)
     .okHttpClient(okHttpClient)
-    .crossfade(true)
+    .crossfade(false)
+    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+    .memoryCache {
+      coil.memory.MemoryCache.Builder(context.applicationContext)
+        .maxSizePercent(0.15)
+        .build()
+    }
+    .diskCache {
+      coil.disk.DiskCache.Builder()
+        .directory(context.applicationContext.cacheDir.resolve("image_cache"))
+        .maxSizeBytes(50L * 1024 * 1024)
+        .build()
+    }
     .build()
 
   fun updateCredentials(baseUrl: String, token: String) {
