@@ -165,7 +165,6 @@ fun BooksTabContent(
           shape = RoundedCornerShape(20.dp),
           color = MaterialTheme.colorScheme.surface,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-          shadowElevation = 3.dp,
           modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))

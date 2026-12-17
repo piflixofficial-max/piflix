@@ -113,6 +113,7 @@ fun MusicTabContent(
   var addTargetTrack by remember { mutableStateOf<MediaItemDto?>(null) }
 
   val favIds = remember(favoriteTracks) { favoriteTracks.map { it.id }.toSet() }
+  val trackIndexById = remember(audioTracks) { audioTracks.withIndex().associate { it.value.id to it.index } }
 
   if (showCreatePlaylistDialog) {
     CreatePlaylistDialog(
@@ -163,7 +164,7 @@ fun MusicTabContent(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        items(MusicSubFilter.entries) { filter ->
+        items(MusicSubFilter.entries, key = { it.name }) { filter ->
           FilterChip(
             selected = selectedFilter == filter,
             onClick = { onSelectFilter(filter) },
@@ -217,7 +218,6 @@ fun MusicTabContent(
               shape = RoundedCornerShape(22.dp),
               color = MaterialTheme.colorScheme.surface,
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-              shadowElevation = 3.dp,
               modifier = Modifier
                 .width(168.dp)
                 .clickable { onOpenSmartMix(mix) }
@@ -388,7 +388,7 @@ fun MusicTabContent(
           horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
           items(recentlyAddedTracks, key = { it.id }) { track ->
-            val globalIdx = audioTracks.indexOfFirst { it.id == track.id }.let { if (it < 0) 0 else it }
+            val globalIdx = trackIndexById[track.id] ?: 0
             TrackHorizontalCard(
               track = track,
               isCurrent = currentPlayingId == track.id,
@@ -410,7 +410,7 @@ fun MusicTabContent(
           horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
           items(recentlyListenedTracks, key = { it.id }) { track ->
-            val globalIdx = audioTracks.indexOfFirst { it.id == track.id }.let { if (it < 0) 0 else it }
+            val globalIdx = trackIndexById[track.id] ?: 0
             TrackHorizontalCard(
               track = track,
               isCurrent = currentPlayingId == track.id,

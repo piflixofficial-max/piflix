@@ -21,7 +21,10 @@ import com.example.data.remote.WatchPartyStateDto
 import com.example.data.repository.ServerStatus
 import com.example.data.repository.SubtitleTrackInfo
 import com.example.media.MusicPlayerUiState
+import com.example.media.PlaybackProgress
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -99,6 +102,7 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
   )
 
   val playerState: StateFlow<MusicPlayerUiState> = playerHolder.uiState
+  val playbackProgress: StateFlow<PlaybackProgress> = playerHolder.playbackProgress
 
   val offlineItems: StateFlow<List<OfflineMediaEntity>> = offlineRepo.observeAll().stateIn(
     scope = viewModelScope,
@@ -110,6 +114,7 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
   val uiState: StateFlow<PiFlixUiState> = _uiState.asStateFlow()
 
   private var partyPollJob: Job? = null
+  private var refreshJob: Job? = null
 
   init {
     viewModelScope.launch {
@@ -118,6 +123,12 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
           it.copy(snackbarMessage = "Session expired on server. Please sign in again.")
         }
         repo.signOut()
+      }
+    }
+
+    viewModelScope.launch {
+      playerHolder.playbackErrors.collect { msg ->
+        _uiState.update { it.copy(snackbarMessage = msg) }
       }
     }
 
@@ -231,33 +242,46 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
 
   fun refreshAll() {
     if (!sessionState.value.isAuthenticated) return
-    viewModelScope.launch {
+    refreshJob?.cancel()
+    refreshJob = viewModelScope.launch {
       _uiState.update { it.copy(isLibraryLoading = true, libraryError = null) }
-      val audioRes = repo.getItems(tab = "audio", sort = "added")
-      val recentAddedRes = repo.getItems(tab = "audio", sort = "added", limit = 20)
-      val recentListenedRes = repo.getItems(tab = "audio", sort = "recent", limit = 20)
-      val favRes = repo.getItems(tab = "favorites")
-      val smartRes = repo.getSmartMixes()
-      val playlistRes = repo.getPlaylists()
-      val videoRes = repo.getItems(tab = "video", sort = "added")
-      val continueRes = repo.getContinueWatching()
-      val booksRes = repo.getBooks()
+      coroutineScope {
+        val audioDef = async { repo.getItems(tab = "audio", sort = "added") }
+        val recentAddedDef = async { repo.getItems(tab = "audio", sort = "added", limit = 20) }
+        val recentListenedDef = async { repo.getItems(tab = "audio", sort = "recent", limit = 20) }
+        val favDef = async { repo.getItems(tab = "favorites") }
+        val smartDef = async { repo.getSmartMixes() }
+        val playlistDef = async { repo.getPlaylists() }
+        val videoDef = async { repo.getItems(tab = "video", sort = "added") }
+        val continueDef = async { repo.getContinueWatching() }
+        val booksDef = async { repo.getBooks() }
 
-      _uiState.update { state ->
-        state.copy(
-          isLibraryLoading = false,
-          libraryError = audioRes.exceptionOrNull()?.message,
-          audioTracks = audioRes.getOrNull() ?: state.audioTracks,
-          recentlyAddedTracks = recentAddedRes.getOrNull() ?: state.recentlyAddedTracks,
-          recentlyListenedTracks = recentListenedRes.getOrNull() ?: state.recentlyListenedTracks,
-          favoriteTracks = favRes.getOrNull()?.filter { it.mediaType == "audio" } ?: state.favoriteTracks,
-          smartMixes = smartRes.getOrNull() ?: state.smartMixes,
-          playlists = playlistRes.getOrNull() ?: state.playlists,
-          videoItems = videoRes.getOrNull() ?: state.videoItems,
-          continueWatching = continueRes.getOrNull() ?: state.continueWatching,
-          books = booksRes.getOrNull()?.books ?: state.books,
-          booksPending = booksRes.getOrNull()?.pending ?: state.booksPending
-        )
+        val audioRes = audioDef.await()
+        val recentAddedRes = recentAddedDef.await()
+        val recentListenedRes = recentListenedDef.await()
+        val favRes = favDef.await()
+        val smartRes = smartDef.await()
+        val playlistRes = playlistDef.await()
+        val videoRes = videoDef.await()
+        val continueRes = continueDef.await()
+        val booksRes = booksDef.await()
+
+        _uiState.update { state ->
+          state.copy(
+            isLibraryLoading = false,
+            libraryError = audioRes.exceptionOrNull()?.message,
+            audioTracks = audioRes.getOrNull() ?: state.audioTracks,
+            recentlyAddedTracks = recentAddedRes.getOrNull() ?: state.recentlyAddedTracks,
+            recentlyListenedTracks = recentListenedRes.getOrNull() ?: state.recentlyListenedTracks,
+            favoriteTracks = favRes.getOrNull()?.filter { it.mediaType == "audio" } ?: state.favoriteTracks,
+            smartMixes = smartRes.getOrNull() ?: state.smartMixes,
+            playlists = playlistRes.getOrNull() ?: state.playlists,
+            videoItems = videoRes.getOrNull() ?: state.videoItems,
+            continueWatching = continueRes.getOrNull() ?: state.continueWatching,
+            books = booksRes.getOrNull()?.books ?: state.books,
+            booksPending = booksRes.getOrNull()?.pending ?: state.booksPending
+          )
+        }
       }
     }
   }
@@ -392,12 +416,6 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
   fun toggleFavorite(trackId: Int) {
     viewModelScope.launch {
       repo.toggleFavorite(trackId).onSuccess { fav ->
-        if (playerState.value.currentTrack?.id == trackId) {
-          // Keep player holder synced
-          repo.getItems(tab = "favorites").onSuccess { favs ->
-            _uiState.update { it.copy(favoriteTracks = favs.filter { item -> item.mediaType == "audio" }) }
-          }
-        }
         showMessage(if (fav) "Added to Favorites" else "Removed from Favorites")
         repo.getItems(tab = "favorites").onSuccess { favs ->
           _uiState.update { it.copy(favoriteTracks = favs.filter { item -> item.mediaType == "audio" }) }
@@ -687,7 +705,7 @@ class PiFlixViewModel(application: Application) : AndroidViewModel(application) 
             if (snap.playing != playerState.value.isPlaying) {
               playerHolder.togglePlayPause()
             }
-            val driftMs = kotlin.math.abs((snap.position * 1000.0).toLong() - playerState.value.positionMs)
+            val driftMs = kotlin.math.abs((snap.position * 1000.0).toLong() - playbackProgress.value.positionMs)
             if (driftMs > 2500L) {
               playerHolder.seekTo((snap.position * 1000.0).toLong())
             }

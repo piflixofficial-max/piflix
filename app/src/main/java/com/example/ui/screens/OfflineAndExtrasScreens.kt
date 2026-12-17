@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -152,7 +153,7 @@ fun OfflineTabContent(
 
     item {
       LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(OfflineFilter.entries) { f ->
+        items(OfflineFilter.entries, key = { it.name }) { f ->
           FilterChip(
             selected = filter == f,
             onClick = { filter = f },
@@ -813,8 +814,7 @@ fun UnifiedSearchResults(
     verticalArrangement = Arrangement.spacedBy(8.dp),
     contentPadding = PaddingValues(vertical = 8.dp)
   ) {
-    items(matchedSongs, key = { "sr_s_${it.id}" }) { song ->
-      val idx = matchedSongs.indexOf(song)
+    itemsIndexed(matchedSongs, key = { _, s -> "sr_s_${s.id}" }) { idx, song ->
       Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,

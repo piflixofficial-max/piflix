@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -72,7 +74,12 @@ fun PdfReaderOverlay(
   onBack: () -> Unit
 ) {
   val context = LocalContext.current
+  val isLowRam = remember(context) {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    am?.isLowRamDevice == true || (am?.memoryClass ?: 256) <= 192
+  }
   var currentPage by remember(book.id) { mutableIntStateOf((book.page - 1).coerceAtLeast(0)) }
+  var sliderPage by remember(book.id) { mutableIntStateOf((book.page - 1).coerceAtLeast(0)) }
   var pageCount by remember(book.id) { mutableIntStateOf(book.pages.coerceAtLeast(1)) }
   var renderedBitmap by remember { mutableStateOf<Bitmap?>(null) }
   var readerFilter by remember { mutableStateOf(ReaderFilter.DAY) }
@@ -95,6 +102,7 @@ fun PdfReaderOverlay(
         renderer = PdfRenderer(pfd!!)
         pageCount = renderer!!.pageCount.coerceAtLeast(1)
         currentPage = currentPage.coerceIn(0, pageCount - 1)
+        sliderPage = currentPage
         rendererHolder = pfd!! to renderer!!
       }
     }
@@ -103,6 +111,7 @@ fun PdfReaderOverlay(
       runCatching { pfd?.close() }
       tempFile?.delete()
       rendererHolder = null
+      renderedBitmap = null
     }
   }
 
@@ -110,12 +119,16 @@ fun PdfReaderOverlay(
     val pair = rendererHolder ?: return@LaunchedEffect
     val renderer = pair.second
     if (currentPage !in 0 until renderer.pageCount) return@LaunchedEffect
+    sliderPage = currentPage
 
+    val maxDim = if (isLowRam) 1280 else 1800
     val bmp = withContext(Dispatchers.IO) {
       renderer.openPage(currentPage).use { page ->
-        val scale = 2
-        val w = (page.width * scale).coerceAtLeast(800)
-        val h = (page.height * scale).coerceAtLeast(1000)
+        val rawW = (page.width * 2).coerceAtLeast(720)
+        val rawH = (page.height * 2).coerceAtLeast(960)
+        val scaleDown = minOf(1f, maxDim.toFloat() / maxOf(rawW, rawH).toFloat())
+        val w = (rawW * scaleDown).toInt().coerceAtLeast(1)
+        val h = (rawH * scaleDown).toInt().coerceAtLeast(1)
         Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
           eraseColor(android.graphics.Color.WHITE)
           page.render(this, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -164,7 +177,7 @@ fun PdfReaderOverlay(
     ) {
       DetailTopBar(
         title = book.title,
-        subtitle = "Page ${currentPage + 1} of $pageCount",
+        subtitle = "Page ${sliderPage + 1} of $pageCount",
         onBack = onBack,
         trailing = {
           Surface(
@@ -270,8 +283,9 @@ fun PdfReaderOverlay(
           }
 
           Slider(
-            value = currentPage.toFloat(),
-            onValueChange = { currentPage = it.toInt().coerceIn(0, pageCount - 1) },
+            value = sliderPage.toFloat(),
+            onValueChange = { sliderPage = it.toInt().coerceIn(0, pageCount - 1) },
+            onValueChangeFinished = { currentPage = sliderPage },
             valueRange = 0f..(pageCount - 1).coerceAtLeast(1).toFloat(),
             modifier = Modifier.weight(1f)
           )

@@ -408,9 +408,11 @@ class PiFlixRepository(
     tab: String = "audio",
     sort: String = "added",
     query: String = "",
-    limit: Int = 0
+    limit: Int? = null
   ): Result<List<MediaItemDto>> = withContext(Dispatchers.IO) {
-    runCatching { api.getItems(tab = tab, sort = sort, query = query, limit = limit) }
+    val cleanQuery = query.trim().ifBlank { null }
+    val validLimit = limit?.takeIf { it > 0 }
+    runCatching { api.getItems(tab = tab, sort = sort, query = cleanQuery, limit = validLimit) }
   }
 
   suspend fun getSmartMixes(): Result<List<SmartMixDto>> = withContext(Dispatchers.IO) {

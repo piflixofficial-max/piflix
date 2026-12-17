@@ -35,8 +35,8 @@ interface PiFlixApi {
   suspend fun getItems(
     @Query("tab") tab: String = "audio",
     @Query("sort") sort: String = "added",
-    @Query("q") query: String = "",
-    @Query("limit") limit: Int = 0
+    @Query("q") query: String? = null,
+    @Query("limit") limit: Int? = null
   ): List<MediaItemDto>
 
   @GET("api/series/{show}")

@@ -14,17 +14,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.PiFlixApplication
 import java.io.File
 import java.util.Locale
@@ -41,52 +44,45 @@ fun PiFlixArtwork(
   val context = LocalContext.current
   val app = remember(context) { context.applicationContext as PiFlixApplication }
   val dataModel: Any? = remember(remotePathOrUrl, localFilePath) {
-    val directLocal = localFilePath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() && it.length() > 0 }
-    if (directLocal != null) {
-      directLocal
-    } else if (!remotePathOrUrl.isNullOrBlank() && remotePathOrUrl.startsWith("/") && File(remotePathOrUrl).exists()) {
-      File(remotePathOrUrl)
-    } else if (!remotePathOrUrl.isNullOrBlank() && remotePathOrUrl.startsWith("file://")) {
-      remotePathOrUrl
-    } else {
-      app.networkModule.resolveUrl(remotePathOrUrl)
+    when {
+      !localFilePath.isNullOrBlank() -> File(localFilePath)
+      !remotePathOrUrl.isNullOrBlank() && (remotePathOrUrl.startsWith("/data/") || remotePathOrUrl.startsWith("/storage/")) ->
+        File(remotePathOrUrl)
+      !remotePathOrUrl.isNullOrBlank() && remotePathOrUrl.startsWith("file://") ->
+        remotePathOrUrl
+      else -> app.networkModule.resolveUrl(remotePathOrUrl)
     }
   }
 
+  var showFallback by remember(dataModel) { mutableStateOf(dataModel == null) }
+
   Box(
-    modifier = modifier.background(
-      Brush.linearGradient(
-        listOf(
-          MaterialTheme.colorScheme.surfaceVariant,
-          MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        )
-      )
-    ),
+    modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
     contentAlignment = Alignment.Center
   ) {
-    if (dataModel != null) {
-      SubcomposeAsyncImage(
-        model = ImageRequest.Builder(context)
-          .data(dataModel)
-          .crossfade(true)
-          .build(),
-        imageLoader = app.networkModule.imageLoader,
-        contentDescription = contentDescription,
-        contentScale = contentScale,
-        modifier = Modifier.fillMaxSize(),
-        error = {
-          Icon(
-            imageVector = fallbackIcon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-          )
-        }
-      )
-    } else {
+    if (showFallback) {
       Icon(
         imageVector = fallbackIcon,
         contentDescription = contentDescription,
         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+      )
+    }
+    if (dataModel != null) {
+      val request = remember(context, dataModel) {
+        ImageRequest.Builder(context)
+          .data(dataModel)
+          .crossfade(false)
+          .precision(Precision.INEXACT)
+          .build()
+      }
+      AsyncImage(
+        model = request,
+        imageLoader = app.networkModule.imageLoader,
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        onSuccess = { showFallback = false },
+        onError = { showFallback = true },
+        modifier = Modifier.fillMaxSize()
       )
     }
   }

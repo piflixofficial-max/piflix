@@ -72,4 +72,34 @@ class PiFlixCoreTest {
     assertEquals(1, PiFlixRepository.findActiveLyricIndex(lines, 14.0))
     assertEquals(2, PiFlixRepository.findActiveLyricIndex(lines, 26.0))
   }
+
+  @Test
+  fun getItems_omitsLimitWhenUnbounded_andIncludesPositiveLimit() = kotlinx.coroutines.test.runTest {
+    val capturedUrls = mutableListOf<okhttp3.HttpUrl>()
+    val client = okhttp3.OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        capturedUrls += chain.request().url
+        okhttp3.Response.Builder()
+          .request(chain.request())
+          .protocol(okhttp3.Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body(okhttp3.ResponseBody.create(null, "[]"))
+          .build()
+      }
+      .build()
+    val api = retrofit2.Retrofit.Builder()
+      .baseUrl("http://piflix.local/")
+      .client(client)
+      .addConverterFactory(retrofit2.converter.moshi.MoshiConverterFactory.create(moshi))
+      .build()
+      .create(com.example.data.remote.PiFlixApi::class.java)
+
+    api.getItems(tab = "video", sort = "added")
+    api.getItems(tab = "audio", sort = "added", limit = 20)
+
+    assertEquals(null, capturedUrls[0].queryParameter("limit"))
+    assertEquals("video", capturedUrls[0].queryParameter("tab"))
+    assertEquals("20", capturedUrls[1].queryParameter("limit"))
+  }
 }

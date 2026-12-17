@@ -1,12 +1,16 @@
 package com.example.data.remote
 
+import android.app.ActivityManager
 import android.content.Context
 import coil.ImageLoader
+import com.example.BuildConfig
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -19,6 +23,12 @@ import java.util.concurrent.atomic.AtomicReference
 
 class NetworkModule(context: Context) {
 
+  private val appContext = context.applicationContext
+  private val isLowRamDevice: Boolean by lazy {
+    val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    am?.isLowRamDevice == true || (am?.memoryClass ?: 256) <= 192
+  }
+
   private val activeBaseUrlRef = AtomicReference("")
   private val activeTokenRef = AtomicReference("")
   private val csrfTokenRef = AtomicReference("")
@@ -26,17 +36,34 @@ class NetworkModule(context: Context) {
   private val _unauthorizedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
   val unauthorizedEvents: SharedFlow<Unit> = _unauthorizedEvents.asSharedFlow()
 
-  val moshi: Moshi = Moshi.Builder()
-    .add(FlexibleTextAdapter())
-    .addLast(KotlinJsonAdapterFactory())
-    .build()
+  val moshi: Moshi by lazy {
+    Moshi.Builder()
+      .add(FlexibleTextAdapter())
+      .addLast(KotlinJsonAdapterFactory())
+      .build()
+  }
 
-  private val helperClient: OkHttpClient = OkHttpClient.Builder()
-    .followRedirects(true)
-    .followSslRedirects(true)
-    .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(20, TimeUnit.SECONDS)
-    .build()
+  private val sharedPool: ConnectionPool by lazy {
+    ConnectionPool(5, 3, TimeUnit.MINUTES)
+  }
+
+  private val sharedDispatcher: Dispatcher by lazy {
+    Dispatcher().apply {
+      maxRequests = if (isLowRamDevice) 24 else 48
+      maxRequestsPerHost = if (isLowRamDevice) 6 else 10
+    }
+  }
+
+  private val helperClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .connectionPool(sharedPool)
+      .dispatcher(sharedDispatcher)
+      .followRedirects(true)
+      .followSslRedirects(true)
+      .connectTimeout(15, TimeUnit.SECONDS)
+      .readTimeout(20, TimeUnit.SECONDS)
+      .build()
+  }
 
   private val dynamicBaseUrlInterceptor = Interceptor { chain ->
     val original = chain.request()
@@ -115,44 +142,55 @@ class NetworkModule(context: Context) {
   }
 
   private val loggingInterceptor = HttpLoggingInterceptor().apply {
-    level = HttpLoggingInterceptor.Level.BASIC
+    level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
   }
 
-  val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-    .addInterceptor(dynamicBaseUrlInterceptor)
-    .addInterceptor(authInterceptor)
-    .addInterceptor(loggingInterceptor)
-    .followRedirects(true)
-    .followSslRedirects(true)
-    .connectTimeout(20, TimeUnit.SECONDS)
-    .readTimeout(60, TimeUnit.SECONDS)
-    .writeTimeout(120, TimeUnit.SECONDS)
-    .build()
+  val okHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .connectionPool(sharedPool)
+      .dispatcher(sharedDispatcher)
+      .addInterceptor(dynamicBaseUrlInterceptor)
+      .addInterceptor(authInterceptor)
+      .addInterceptor(loggingInterceptor)
+      .followRedirects(true)
+      .followSslRedirects(true)
+      .connectTimeout(20, TimeUnit.SECONDS)
+      .readTimeout(60, TimeUnit.SECONDS)
+      .writeTimeout(120, TimeUnit.SECONDS)
+      .build()
+  }
 
-  val retrofit: Retrofit = Retrofit.Builder()
-    .baseUrl("http://$PLACEHOLDER_HOST/")
-    .client(okHttpClient)
-    .addConverterFactory(MoshiConverterFactory.create(moshi))
-    .build()
+  val retrofit: Retrofit by lazy {
+    Retrofit.Builder()
+      .baseUrl("http://$PLACEHOLDER_HOST/")
+      .client(okHttpClient)
+      .addConverterFactory(MoshiConverterFactory.create(moshi))
+      .build()
+  }
 
-  val api: PiFlixApi = retrofit.create(PiFlixApi::class.java)
+  val api: PiFlixApi by lazy {
+    retrofit.create(PiFlixApi::class.java)
+  }
 
-  val imageLoader: ImageLoader = ImageLoader.Builder(context.applicationContext)
-    .okHttpClient(okHttpClient)
-    .crossfade(false)
-    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-    .memoryCache {
-      coil.memory.MemoryCache.Builder(context.applicationContext)
-        .maxSizePercent(0.15)
-        .build()
-    }
-    .diskCache {
-      coil.disk.DiskCache.Builder()
-        .directory(context.applicationContext.cacheDir.resolve("image_cache"))
-        .maxSizeBytes(50L * 1024 * 1024)
-        .build()
-    }
-    .build()
+  val imageLoader: ImageLoader by lazy {
+    ImageLoader.Builder(appContext)
+      .okHttpClient(okHttpClient)
+      .crossfade(false)
+      .allowRgb565(true)
+      .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+      .memoryCache {
+        coil.memory.MemoryCache.Builder(appContext)
+          .maxSizePercent(if (isLowRamDevice) 0.10 else 0.15)
+          .build()
+      }
+      .diskCache {
+        coil.disk.DiskCache.Builder()
+          .directory(appContext.cacheDir.resolve("image_cache"))
+          .maxSizeBytes(if (isLowRamDevice) 30L * 1024 * 1024 else 50L * 1024 * 1024)
+          .build()
+      }
+      .build()
+  }
 
   fun updateCredentials(baseUrl: String, token: String) {
     val cleanBase = baseUrl.trim().trimEnd('/')
@@ -183,8 +221,11 @@ class NetworkModule(context: Context) {
     ) {
       return pathOrUrl
     }
-    if (pathOrUrl.startsWith("/") && java.io.File(pathOrUrl).exists()) {
-      return android.net.Uri.fromFile(java.io.File(pathOrUrl)).toString()
+    if (pathOrUrl.startsWith("/data/") || pathOrUrl.startsWith("/storage/")) {
+      val file = java.io.File(pathOrUrl)
+      if (file.exists()) {
+        return android.net.Uri.fromFile(file).toString()
+      }
     }
     val base = activeBaseUrlRef.get()
     if (base.isBlank()) return null

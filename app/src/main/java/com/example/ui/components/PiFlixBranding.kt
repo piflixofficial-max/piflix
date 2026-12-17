@@ -110,17 +110,17 @@ fun PiFlixIntroSplash(
 
   LaunchedEffect(visible) {
     if (!visible) return@LaunchedEffect
-    pAlpha.animateTo(1f, animationSpec = tween(260))
-    pScale.animateTo(1f, animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
-    delay(240L)
+    pAlpha.animateTo(1f, animationSpec = tween(180))
+    pScale.animateTo(1f, animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
+    delay(110L)
     showTail = true
-    delay(420L)
+    delay(180L)
     showSubtitle = true
     shimmerOffset.animateTo(
       targetValue = 1.6f,
-      animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing)
+      animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
     )
-    delay(420L)
+    delay(140L)
     onFinished()
   }
 

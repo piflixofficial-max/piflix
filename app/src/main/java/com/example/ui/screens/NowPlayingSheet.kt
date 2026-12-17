@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,20 +70,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.example.data.local.OfflineMediaEntity
 import com.example.data.remote.MediaItemDto
 import com.example.data.remote.WatchPartyStateDto
 import com.example.data.repository.PiFlixRepository
 import com.example.media.MusicPlayerUiState
+import com.example.media.PlaybackProgress
 import com.example.ui.components.PiFlixArtwork
 import com.example.ui.components.SwipeBackContainer
 import com.example.ui.components.formatTimeMs
 import com.example.ui.theme.LocalPiFlixColors
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun MiniPlayerPill(
   playerState: MusicPlayerUiState,
+  progressFlow: StateFlow<PlaybackProgress>,
   offlineMap: Map<String, OfflineMediaEntity> = emptyMap(),
   onTogglePlayPause: () -> Unit,
   onSkipNext: () -> Unit,
@@ -93,19 +96,15 @@ fun MiniPlayerPill(
 ) {
   val track = playerState.currentTrack ?: return
   val extColors = LocalPiFlixColors.current
-  val progress = if (playerState.durationMs > 0L) {
-    (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
-  } else 0f
 
   Surface(
     shape = RoundedCornerShape(24.dp),
     color = extColors.glassPill,
     border = BorderStroke(1.dp, extColors.glassBorder),
-    shadowElevation = 10.dp,
+    shadowElevation = 6.dp,
     modifier = modifier
       .fillMaxWidth()
       .padding(horizontal = 14.dp)
-      .animateContentSize()
       .clip(RoundedCornerShape(24.dp))
       .clickable(onClick = onExpand)
       .testTag("mini_player_pill")
@@ -172,21 +171,31 @@ fun MiniPlayerPill(
         }
       }
 
-      LinearProgressIndicator(
-        progress = { progress },
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(2.5.dp),
-        color = MaterialTheme.colorScheme.primary,
-        trackColor = MaterialTheme.colorScheme.surfaceVariant
-      )
+      MiniPlayerProgressBar(progressFlow = progressFlow)
     }
   }
 }
 
 @Composable
+private fun MiniPlayerProgressBar(progressFlow: StateFlow<PlaybackProgress>) {
+  val progressState by progressFlow.collectAsStateWithLifecycle()
+  val progress = if (progressState.durationMs > 0L) {
+    (progressState.positionMs.toFloat() / progressState.durationMs.toFloat()).coerceIn(0f, 1f)
+  } else 0f
+  LinearProgressIndicator(
+    progress = { progress },
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(2.5.dp),
+    color = MaterialTheme.colorScheme.primary,
+    trackColor = MaterialTheme.colorScheme.surfaceVariant
+  )
+}
+
+@Composable
 fun NowPlayingSheet(
   playerState: MusicPlayerUiState,
+  progressFlow: StateFlow<PlaybackProgress>,
   activeParty: WatchPartyStateDto?,
   offlineMap: Map<String, OfflineMediaEntity> = emptyMap(),
   onTogglePlayPause: () -> Unit,
@@ -277,10 +286,11 @@ fun NowPlayingSheet(
         }
 
         if (track != null) {
+          val progressState by progressFlow.collectAsStateWithLifecycle()
           IconButton(
             onClick = {
               if (activeParty != null) onOpenWatchPartyChat()
-              else onStartMusicParty(track, playerState.positionMs / 1000.0)
+              else onStartMusicParty(track, progressState.positionMs / 1000.0)
             },
             modifier = Modifier.size(48.dp)
           ) {
@@ -377,26 +387,10 @@ fun NowPlayingSheet(
 
               Spacer(modifier = Modifier.height(10.dp))
 
-              val duration = playerState.durationMs.coerceAtLeast(1L)
-              val pos = playerState.positionMs.coerceIn(0L, duration)
-              Slider(
-                value = pos.toFloat(),
-                onValueChange = { onSeekTo(it.toLong()) },
-                valueRange = 0f..duration.toFloat(),
-                colors = SliderDefaults.colors(
-                  thumbColor = MaterialTheme.colorScheme.primary,
-                  activeTrackColor = MaterialTheme.colorScheme.primary
-                ),
-                modifier = Modifier.fillMaxWidth()
+              NowPlayingScrubber(
+                progressFlow = progressFlow,
+                onSeekTo = onSeekTo
               )
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-              ) {
-                Text(formatTimeMs(pos), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(formatTimeMs(duration), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-              }
             }
 
             // Primary Playback Controls
@@ -477,6 +471,7 @@ fun NowPlayingSheet(
           // Synced Lyrics HUD
           LyricsHudPane(
             playerState = playerState,
+            progressFlow = progressFlow,
             onSeekTo = onSeekTo,
             onRefresh = onRefreshLyrics
           )
@@ -572,14 +567,43 @@ fun NowPlayingSheet(
 }
 
 @Composable
+private fun NowPlayingScrubber(
+  progressFlow: StateFlow<PlaybackProgress>,
+  onSeekTo: (Long) -> Unit
+) {
+  val progressState by progressFlow.collectAsStateWithLifecycle()
+  val duration = progressState.durationMs.coerceAtLeast(1L)
+  val pos = progressState.positionMs.coerceIn(0L, duration)
+  Slider(
+    value = pos.toFloat(),
+    onValueChange = { onSeekTo(it.toLong()) },
+    valueRange = 0f..duration.toFloat(),
+    colors = SliderDefaults.colors(
+      thumbColor = MaterialTheme.colorScheme.primary,
+      activeTrackColor = MaterialTheme.colorScheme.primary
+    ),
+    modifier = Modifier.fillMaxWidth()
+  )
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween
+  ) {
+    Text(formatTimeMs(pos), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(formatTimeMs(duration), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+  }
+}
+
+@Composable
 private fun LyricsHudPane(
   playerState: MusicPlayerUiState,
+  progressFlow: StateFlow<PlaybackProgress>,
   onSeekTo: (Long) -> Unit,
   onRefresh: () -> Unit
 ) {
   val lyrics = playerState.lyrics
   val listState = rememberLazyListState()
-  val posSec = playerState.positionMs / 1000.0
+  val progressState by progressFlow.collectAsStateWithLifecycle()
+  val posSec = progressState.positionMs / 1000.0
   val activeIdx = remember(lyrics, posSec) {
     if (lyrics != null && lyrics.synced) {
       PiFlixRepository.findActiveLyricIndex(lyrics.lines, posSec)

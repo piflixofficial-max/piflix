@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -13,6 +14,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -40,7 +42,7 @@ class PiFlixMediaService : MediaLibraryService() {
 
   private var mediaLibrarySession: MediaLibrarySession? = null
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val trackCache = mutableMapOf<Int, MediaItemDto>()
+  private val trackCache = LruCache<Int, MediaItemDto>(200)
 
   private val app: PiFlixApplication
     get() = application as PiFlixApplication
@@ -57,7 +59,14 @@ class PiFlixMediaService : MediaLibraryService() {
       .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
       .build()
 
+    val loadControl = DefaultLoadControl.Builder()
+      .setBufferDurationsMs(10_000, 25_000, 1_500, 3_000)
+      .setTargetBufferBytes(8 * 1024 * 1024)
+      .setPrioritizeTimeOverSizeThresholds(false)
+      .build()
+
     val player = ExoPlayer.Builder(this)
+      .setLoadControl(loadControl)
       .setMediaSourceFactory(mediaSourceFactory)
       .setAudioAttributes(audioAttributes, true)
       .setHandleAudioBecomingNoisy(true)
@@ -69,7 +78,7 @@ class PiFlixMediaService : MediaLibraryService() {
         serviceScope.launch {
           app.repository.recordPlay(itemId)
           val prefs = app.sessionPreferences.getCurrentSession()
-          val track = trackCache[itemId]
+          val track = trackCache.get(itemId)
           val gain = if (prefs.normalizeVolume) {
             PiFlixRepository.computeLufsGain(track?.loudness, track?.peakDb)
           } else {
@@ -217,7 +226,7 @@ class PiFlixMediaService : MediaLibraryService() {
           .getOrNull()
           .orEmpty()
           .mapNotNull { dto ->
-            trackCache[dto.id] = dto
+            trackCache.put(dto.id, dto)
             dtoToMediaItem(dto)
           }
 
@@ -267,7 +276,7 @@ class PiFlixMediaService : MediaLibraryService() {
       parentId.startsWith("smart_") -> {
         val slug = parentId.removePrefix("smart_")
         app.repository.getSmartMixDetail(slug).getOrNull()?.tracks.orEmpty().mapNotNull { dto ->
-          trackCache[dto.id] = dto
+          trackCache.put(dto.id, dto)
           dtoToMediaItem(dto)
         }
       }
@@ -287,7 +296,7 @@ class PiFlixMediaService : MediaLibraryService() {
       parentId.startsWith("playlist_") -> {
         val id = parentId.removePrefix("playlist_").toIntOrNull() ?: return emptyList()
         app.repository.getPlaylistDetail(id).getOrNull()?.tracks.orEmpty().mapNotNull { dto ->
-          trackCache[dto.id] = dto
+          trackCache.put(dto.id, dto)
           dtoToMediaItem(dto)
         }
       }
@@ -295,7 +304,7 @@ class PiFlixMediaService : MediaLibraryService() {
       parentId == FOLDER_RECENTLY_ADDED -> {
         app.repository.getItems(tab = "audio", sort = "added", limit = 30).getOrNull().orEmpty()
           .mapNotNull { dto ->
-            trackCache[dto.id] = dto
+            trackCache.put(dto.id, dto)
             dtoToMediaItem(dto)
           }
       }
@@ -304,7 +313,7 @@ class PiFlixMediaService : MediaLibraryService() {
         app.repository.getItems(tab = "favorites", limit = 100).getOrNull().orEmpty()
           .filter { it.mediaType == "audio" }
           .mapNotNull { dto ->
-            trackCache[dto.id] = dto
+            trackCache.put(dto.id, dto)
             dtoToMediaItem(dto)
           }
       }
@@ -323,7 +332,7 @@ class PiFlixMediaService : MediaLibraryService() {
     if (offline != null && offline.localMediaPath.isNotBlank() && File(offline.localMediaPath).exists()) {
       return offlineToMediaItem(offline)
     }
-    val cached = trackCache[itemId]
+    val cached = trackCache.get(itemId)
     if (cached != null) return dtoToMediaItem(cached)
 
     val streamUri = app.repository.resolvePlaybackUri(itemId, "audio") ?: return null

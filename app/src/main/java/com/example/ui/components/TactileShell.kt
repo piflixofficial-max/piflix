@@ -130,19 +130,21 @@ fun PushOverDrawerLayout(
       .fillMaxSize()
       .background(MaterialTheme.colorScheme.surfaceVariant)
   ) {
-    // Drawer panel revealed underneath on the left
-    Box(
-      modifier = Modifier
-        .fillMaxHeight()
-        .width(276.dp)
-        .statusBarsPadding()
-        .navigationBarsPadding()
-        .graphicsLayer {
-          alpha = (0.4f + (0.6f * progress)).coerceIn(0f, 1f)
-          translationX = (1f - progress) * -40f
-        }
-    ) {
-      drawerContent()
+    // Drawer panel revealed underneath on the left (only composed while open/animating)
+    if (isDrawerOpen || progress > 0.01f) {
+      Box(
+        modifier = Modifier
+          .fillMaxHeight()
+          .width(276.dp)
+          .statusBarsPadding()
+          .navigationBarsPadding()
+          .graphicsLayer {
+            alpha = (0.4f + (0.6f * progress)).coerceIn(0f, 1f)
+            translationX = (1f - progress) * -40f
+          }
+      ) {
+        drawerContent()
+      }
     }
 
     // Main viewport pushed right, scaled down, and rounded
@@ -199,17 +201,25 @@ fun rememberTactileNestedScroll(
   onCollapseFractionChanged: (Float) -> Unit
 ): NestedScrollConnection {
   var accumulated = remember { 0f }
+  var lastCompact = remember { false }
+  var lastFraction = remember { 0f }
   return remember {
     object : NestedScrollConnection {
       override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         val dy = available.y
-        if (dy < -8f) {
+        if (dy < -8f && !lastCompact) {
+          lastCompact = true
           onCompactChanged(true)
-        } else if (dy > 8f) {
+        } else if (dy > 8f && lastCompact) {
+          lastCompact = false
           onCompactChanged(false)
         }
         accumulated = (accumulated - dy).coerceIn(0f, 180f)
-        onCollapseFractionChanged((accumulated / 180f).coerceIn(0f, 1f))
+        val nextFraction = (accumulated / 180f).coerceIn(0f, 1f)
+        if (kotlin.math.abs(nextFraction - lastFraction) >= 0.02f || nextFraction == 0f || nextFraction == 1f) {
+          lastFraction = nextFraction
+          onCollapseFractionChanged(nextFraction)
+        }
         return Offset.Zero
       }
     }
@@ -223,11 +233,11 @@ fun rememberTactileNestedScroll(
 fun CollapsingEditorialHeader(
   title: String,
   subtitle: String,
-  collapseFraction: Float,
+  collapseFraction: () -> Float,
   onOpenDrawer: () -> Unit,
   trailingContent: @Composable () -> Unit = {}
 ) {
-  val clamped = collapseFraction.coerceIn(0f, 1f)
+  val clamped = collapseFraction().coerceIn(0f, 1f)
   val titleSize = (34f - (14f * clamped)).sp
   val expandedHeight by animateDpAsState(
     targetValue = (96f - (40f * clamped)).dp,

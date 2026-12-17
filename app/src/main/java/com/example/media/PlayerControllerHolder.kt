@@ -6,7 +6,10 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.SessionToken
 import com.example.data.remote.LyricsResponseDto
@@ -16,14 +19,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+data class PlaybackProgress(
+  val positionMs: Long = 0L,
+  val durationMs: Long = 0L
+)
 
 data class MusicPlayerUiState(
   val currentTrack: MediaItemDto? = null,
@@ -50,11 +61,18 @@ class PlayerControllerHolder(
   private val _uiState = MutableStateFlow(MusicPlayerUiState())
   val uiState: StateFlow<MusicPlayerUiState> = _uiState.asStateFlow()
 
+  private val _playbackProgress = MutableStateFlow(PlaybackProgress())
+  val playbackProgress: StateFlow<PlaybackProgress> = _playbackProgress.asStateFlow()
+
+  private val _playbackErrors = MutableSharedFlow<String>(extraBufferCapacity = 2)
+  val playbackErrors: SharedFlow<String> = _playbackErrors.asSharedFlow()
+
   private var browser: MediaBrowser? = null
   private var tickerJob: Job? = null
   private var lyricsPollJob: Job? = null
   private var fetchingMixForTrackId: Int? = null
   private var lastLoadedTrackId: Int? = null
+  private var consecutivePlaybackErrors = 0
 
   init {
     scope.launch(Dispatchers.IO) {
@@ -88,6 +106,7 @@ class PlayerControllerHolder(
   private fun attachListener(player: MediaBrowser) {
     player.addListener(object : Player.Listener {
       override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) consecutivePlaybackErrors = 0
         _uiState.update { it.copy(isPlaying = isPlaying) }
         if (isPlaying) startTicker() else stopTicker()
       }
@@ -105,9 +124,46 @@ class PlayerControllerHolder(
       }
 
       override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_READY) {
+          consecutivePlaybackErrors = 0
+        }
         syncFromPlayer(player)
       }
+
+      @androidx.annotation.OptIn(UnstableApi::class)
+      override fun onPlayerError(error: PlaybackException) {
+        val trackTitle = _uiState.value.currentTrack?.title
+        val msg = formatPlaybackError(error, trackTitle)
+        _playbackErrors.tryEmit(msg)
+        if (player.hasNextMediaItem() && consecutivePlaybackErrors < 2) {
+          consecutivePlaybackErrors++
+          player.seekToNextMediaItem()
+          player.prepare()
+          player.play()
+        } else {
+          consecutivePlaybackErrors = 0
+          _uiState.update { it.copy(isPlaying = false) }
+          stopTicker()
+        }
+      }
     })
+  }
+
+  @androidx.annotation.OptIn(UnstableApi::class)
+  private fun formatPlaybackError(error: PlaybackException, title: String?): String {
+    var cause: Throwable? = error.cause
+    while (cause != null) {
+      if (cause is HttpDataSource.InvalidResponseCodeException) {
+        val suffix = title?.let { " ($it)" }.orEmpty()
+        return when (cause.responseCode) {
+          404 -> "Audio file not found on server (404)$suffix"
+          401, 403 -> "Session expired or unauthorized (${cause.responseCode})$suffix"
+          else -> "Stream error HTTP ${cause.responseCode}$suffix"
+        }
+      }
+      cause = cause.cause
+    }
+    return error.localizedMessage ?: "Playback failed"
   }
 
   private fun syncFromPlayer(player: MediaBrowser) {
@@ -131,14 +187,16 @@ class PlayerControllerHolder(
         }
       }
 
-    val dur = player.duration.takeIf { it > 0 } ?: ((matchedTrack?.duration ?: 0.0) * 1000.0).toLong()
+    val dur = (player.duration.takeIf { it > 0 } ?: ((matchedTrack?.duration ?: 0.0) * 1000.0).toLong()).coerceAtLeast(0L)
+    val pos = player.currentPosition.coerceAtLeast(0L)
+    _playbackProgress.value = PlaybackProgress(positionMs = pos, durationMs = dur)
     _uiState.update {
       it.copy(
         currentTrack = matchedTrack,
         currentIndex = if (index in queue.indices) index else it.currentIndex,
         isPlaying = player.isPlaying,
-        positionMs = player.currentPosition.coerceAtLeast(0L),
-        durationMs = dur.coerceAtLeast(0L)
+        positionMs = pos,
+        durationMs = dur
       )
     }
 
@@ -161,11 +219,11 @@ class PlayerControllerHolder(
       while (isActive) {
         val p = browser ?: break
         val pos = p.currentPosition.coerceAtLeast(0L)
-        val dur = p.duration.takeIf { it > 0 } ?: _uiState.value.durationMs
-        _uiState.update { it.copy(positionMs = pos, durationMs = dur) }
+        val dur = p.duration.takeIf { it > 0 } ?: _playbackProgress.value.durationMs
+        _playbackProgress.value = PlaybackProgress(positionMs = pos, durationMs = dur)
 
         saveTick++
-        if (saveTick % 20 == 0 && p.isPlaying) {
+        if (saveTick % 12 == 0 && p.isPlaying) {
           val trackId = _uiState.value.currentTrack?.id
           if (trackId != null) {
             scope.launch(Dispatchers.IO) {
@@ -173,7 +231,7 @@ class PlayerControllerHolder(
             }
           }
         }
-        delay(250L)
+        delay(400L)
       }
     }
   }
@@ -241,8 +299,9 @@ class PlayerControllerHolder(
   fun seekTo(positionMs: Long) {
     scope.launch(Dispatchers.Main) {
       val p = browser ?: return@launch
-      p.seekTo(positionMs.coerceAtLeast(0L))
-      _uiState.update { it.copy(positionMs = positionMs.coerceAtLeast(0L)) }
+      val clamped = positionMs.coerceAtLeast(0L)
+      p.seekTo(clamped)
+      _playbackProgress.value = _playbackProgress.value.copy(positionMs = clamped)
     }
   }
 

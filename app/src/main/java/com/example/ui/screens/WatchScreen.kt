@@ -91,10 +91,6 @@ fun WatchTabContent(
   onRescanLibrary: () -> Unit,
   bottomContentPadding: Dp
 ) {
-  androidx.compose.runtime.LaunchedEffect(Unit) {
-    onRescanLibrary()
-  }
-
   var filter by rememberSaveable { mutableStateOf(WatchFilter.ALL) }
   val filtered = remember(videoItems, filter) {
     when (filter) {
@@ -253,7 +249,6 @@ private fun ContinueWatchingCard(
     shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    shadowElevation = 4.dp,
     modifier = Modifier
       .width(232.dp)
       .clip(RoundedCornerShape(20.dp))
@@ -281,6 +276,16 @@ private fun ContinueWatchingCard(
               )
             )
         )
+        if (!item.isAvailable) {
+          StatusPillBadge(
+            text = "UNAVAILABLE",
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .padding(8.dp)
+          )
+        }
         if (item.isNext) {
           StatusPillBadge(
             text = "UP NEXT",
@@ -347,7 +352,6 @@ private fun VideoPosterCard(
     shape = RoundedCornerShape(20.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    shadowElevation = 3.dp,
     modifier = Modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(20.dp))

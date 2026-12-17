@@ -189,7 +189,7 @@ private fun PiFlixMainExperience(
 
   var isDrawerOpen by rememberSaveable { mutableStateOf(false) }
   var isPillCompact by rememberSaveable { mutableStateOf(false) }
-  var headerCollapse by remember { mutableFloatStateOf(0f) }
+  val headerCollapse = remember { mutableFloatStateOf(0f) }
   var isMenuExpanded by rememberSaveable { mutableStateOf(false) }
   var shortcutTabIndex by remember { mutableStateOf<Int?>(null) }
   var isSearchOpen by rememberSaveable { mutableStateOf(false) }
@@ -206,14 +206,14 @@ private fun PiFlixMainExperience(
   }
 
   LaunchedEffect(pagerState.currentPage) {
-    headerCollapse = 0f
+    headerCollapse.floatValue = 0f
     isPillCompact = false
     shortcutTabIndex = null
   }
 
   val nestedScroll = rememberTactileNestedScroll(
     onCompactChanged = { isPillCompact = it },
-    onCollapseFractionChanged = { headerCollapse = it }
+    onCollapseFractionChanged = { headerCollapse.floatValue = it }
   )
 
   val tabs = remember(uiState.favoriteTracks, uiState.audioTracks, uiState.smartMixes) {
@@ -392,7 +392,7 @@ private fun PiFlixMainExperience(
           CollapsingEditorialHeader(
             title = pageTitle,
             subtitle = pageSubtitle,
-            collapseFraction = headerCollapse,
+            collapseFraction = { headerCollapse.floatValue },
             onOpenDrawer = { isDrawerOpen = true },
             trailingContent = {
               Row(
@@ -526,6 +526,7 @@ private fun PiFlixMainExperience(
         if (!isSearchOpen) {
           MiniPlayerPill(
             playerState = playerState,
+            progressFlow = viewModel.playbackProgress,
             offlineMap = offlineMap,
             onTogglePlayPause = { viewModel.playerHolder.togglePlayPause() },
             onSkipNext = { viewModel.playerHolder.skipNext() },
@@ -594,6 +595,7 @@ private fun PiFlixMainExperience(
 
         ActiveOverlay.NowPlaying -> NowPlayingSheet(
           playerState = playerState,
+          progressFlow = viewModel.playbackProgress,
           activeParty = uiState.activeParty,
           offlineMap = offlineMap,
           onTogglePlayPause = { viewModel.playerHolder.togglePlayPause() },

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
@@ -43,10 +44,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
@@ -56,6 +59,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -89,10 +93,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -152,10 +158,23 @@ fun VideoPlayerScreen(
   }
 
   val exoPlayer = remember {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val isLowRam = am?.isLowRamDevice == true || (am?.memoryClass ?: 256) <= 192
     val okFactory = OkHttpDataSource.Factory(app.networkModule.okHttpClient)
     val dsFactory = DefaultDataSource.Factory(context, okFactory)
     val loadControl = DefaultLoadControl.Builder()
-      .setBufferDurationsMs(15_000, 50_000, 2_500, 5_000)
+      .setBufferDurationsMs(
+        if (isLowRam) 8_000 else 12_000,
+        if (isLowRam) 20_000 else 35_000,
+        1_500,
+        if (isLowRam) 3_000 else 3_500
+      )
+      .apply {
+        if (isLowRam) {
+          setTargetBufferBytes(20 * 1024 * 1024)
+          setPrioritizeTimeOverSizeThresholds(false)
+        }
+      }
       .build()
     ExoPlayer.Builder(context)
       .setLoadControl(loadControl)
@@ -174,11 +193,31 @@ fun VideoPlayerScreen(
   var showSpeedDialog by remember { mutableStateOf(false) }
   var showChatPanel by remember { mutableStateOf(false) }
   var gestureHudText by remember { mutableStateOf<String?>(null) }
+  var playerError by remember(itemId) { mutableStateOf<String?>(null) }
+  var retryNonce by remember(itemId) { mutableIntStateOf(0) }
+  var skipSubtitlesOnRetry by remember(itemId) { mutableStateOf(false) }
+  var hasPreparedItem by remember(itemId) { mutableStateOf(false) }
+  var loadedSubCount by remember(itemId) { mutableIntStateOf(-1) }
 
-  // Load media + subtitles when itemId or subtitles change
-  LaunchedEffect(itemId, subtitles) {
-    val uri = resolveStreamUri(itemId) ?: return@LaunchedEffect
-    val subConfigs = subtitles.map { sub ->
+  // Load media + subtitles without restarting from startAtSec if subtitles arrive asynchronously
+  LaunchedEffect(itemId, subtitles, retryNonce) {
+    if (hasPreparedItem && subtitles.size <= loadedSubCount) return@LaunchedEffect
+    if (hasPreparedItem && subtitles.isEmpty()) return@LaunchedEffect
+    playerError = null
+    isBuffering = true
+    val uri = resolveStreamUri(itemId)
+    if (uri.isNullOrBlank()) {
+      isBuffering = false
+      playerError = "Stream unavailable. Check your Pi Flix server connection."
+      return@LaunchedEffect
+    }
+    val resumePosMs = if (hasPreparedItem) {
+      exoPlayer.currentPosition.coerceAtLeast(0L)
+    } else {
+      (startAtSec * 1000.0).toLong().coerceAtLeast(0L)
+    }
+    val activeSubs = if (skipSubtitlesOnRetry) emptyList() else subtitles
+    val subConfigs = activeSubs.map { sub ->
       MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
         .setMimeType(MimeTypes.TEXT_VTT)
         .setLanguage("en")
@@ -191,9 +230,11 @@ fun VideoPlayerScreen(
       .setSubtitleConfigurations(subConfigs)
       .build()
 
-    exoPlayer.setMediaItem(mediaItem, (startAtSec * 1000.0).toLong().coerceAtLeast(0L))
+    exoPlayer.setMediaItem(mediaItem, resumePosMs)
     exoPlayer.prepare()
     exoPlayer.playWhenReady = activeParty?.let { if (it.isHost) true else it.playing } ?: true
+    hasPreparedItem = true
+    loadedSubCount = activeSubs.size
   }
 
   // Apply subtitle enable/disable
@@ -224,18 +265,34 @@ fun VideoPlayerScreen(
 
       override fun onPlaybackStateChanged(playbackState: Int) {
         isBuffering = playbackState == Player.STATE_BUFFERING
+        if (playbackState == Player.STATE_READY) {
+          playerError = null
+        }
         if (playbackState == Player.STATE_ENDED) {
           val durSec = (exoPlayer.duration.coerceAtLeast(0L)) / 1000.0
           onSaveProgress(itemId, durSec, durSec, true)
         }
+      }
+
+      override fun onPlayerError(error: PlaybackException) {
+        if (loadedSubCount > 0 && !skipSubtitlesOnRetry) {
+          skipSubtitlesOnRetry = true
+          hasPreparedItem = false
+          retryNonce++
+          return
+        }
+        isBuffering = false
+        playerError = formatVideoPlaybackError(error)
       }
     }
     exoPlayer.addListener(listener)
     onDispose {
       val posSec = exoPlayer.currentPosition.coerceAtLeast(0L) / 1000.0
       val durSec = exoPlayer.duration.coerceAtLeast(0L) / 1000.0
-      val finished = durSec > 10.0 && (posSec >= durSec * 0.95 || durSec - posSec < 30.0)
-      onSaveProgress(itemId, posSec, durSec, finished)
+      if (playerError == null && durSec > 0.0) {
+        val finished = durSec > 10.0 && (posSec >= durSec * 0.95 || durSec - posSec < 30.0)
+        onSaveProgress(itemId, posSec, durSec, finished)
+      }
       exoPlayer.removeListener(listener)
       exoPlayer.release()
     }
@@ -407,11 +464,70 @@ fun VideoPlayerScreen(
         }
     )
 
-    if (isBuffering) {
+    if (isBuffering && playerError == null) {
       CircularProgressIndicator(
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.align(Alignment.Center)
       )
+    }
+
+    playerError?.let { errMsg ->
+      Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+          .align(Alignment.Center)
+          .padding(24.dp)
+          .testTag("video_error_overlay")
+      ) {
+        Column(
+          modifier = Modifier.padding(20.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.ErrorOutline,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(36.dp)
+          )
+          Text(
+            text = "Unable to play video",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+          )
+          Text(
+            text = errMsg,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(
+              onClick = onBack,
+              modifier = Modifier
+                .height(48.dp)
+                .testTag("video_error_back_button")
+            ) {
+              Text("Go Back")
+            }
+            Button(
+              onClick = {
+                playerError = null
+                hasPreparedItem = false
+                retryNonce++
+              },
+              modifier = Modifier
+                .height(48.dp)
+                .testTag("video_retry_button")
+            ) {
+              Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Retry")
+            }
+          }
+        }
+      }
     }
 
     gestureHudText?.let { hud ->
@@ -718,4 +834,20 @@ fun WatchPartyChatSidePanel(
       }
     }
   }
+}
+
+@OptIn(UnstableApi::class)
+private fun formatVideoPlaybackError(error: PlaybackException): String {
+  var cause: Throwable? = error.cause
+  while (cause != null) {
+    if (cause is HttpDataSource.InvalidResponseCodeException) {
+      return when (cause.responseCode) {
+        404 -> "Video file was not found on the server (404). Try rescanning your library or check if the file is available."
+        401, 403 -> "Session expired or access denied (HTTP ${cause.responseCode})."
+        else -> "Server returned HTTP ${cause.responseCode} while loading this video."
+      }
+    }
+    cause = cause.cause
+  }
+  return error.localizedMessage ?: "Playback failed due to a network or media format error."
 }
