@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,7 +76,9 @@ import com.example.data.remote.SmartMixDto
 import com.example.ui.components.DetailTopBar
 import com.example.ui.components.PiFlixArtwork
 import com.example.ui.components.SwipeBackContainer
+import com.example.ui.components.bidirectionalHorizontalSpec
 import com.example.ui.components.formatTimeSec
+import com.example.ui.components.rememberIsLowEndDevice
 
 enum class MusicSubFilter(val label: String) {
   ALL("All Songs"),
@@ -152,62 +155,76 @@ fun MusicTabContent(
     )
   }
 
-  LazyColumn(
-    modifier = Modifier
-      .fillMaxSize()
-      .testTag("music_tab_list"),
-    contentPadding = PaddingValues(top = 6.dp, bottom = bottomContentPadding)
-  ) {
-    // Filter chips + Quick Actions row
-    item {
-      LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+  val lowEnd = rememberIsLowEndDevice()
+
+  Column(modifier = Modifier.fillMaxSize()) {
+    // Filter chips + Quick Actions row stays pinned while filtered content slides bidirectionally
+    LazyRow(
+      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      items(MusicSubFilter.entries, key = { it.name }) { filter ->
+        FilterChip(
+          selected = selectedFilter == filter,
+          onClick = { onSelectFilter(filter) },
+          label = { Text(filter.label) },
+          colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+          ),
+          modifier = Modifier.testTag("music_filter_${filter.name.lowercase()}")
+        )
+      }
+      item {
+        FilterChip(
+          selected = false,
+          onClick = onOpenStats,
+          leadingIcon = {
+            Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(16.dp))
+          },
+          label = { Text("Stats") },
+          modifier = Modifier.testTag("open_stats_chip")
+        )
+      }
+    }
+
+    AnimatedContent(
+      targetState = selectedFilter,
+      transitionSpec = {
+        bidirectionalHorizontalSpec(
+          forward = targetState.ordinal >= initialState.ordinal,
+          lowEnd = lowEnd
+        )
+      },
+      modifier = Modifier
+        .weight(1f)
+        .fillMaxWidth(),
+      label = "music_filter_transition"
+    ) { activeFilter ->
+      LazyColumn(
+        modifier = Modifier
+          .fillMaxSize()
+          .testTag("music_tab_list"),
+        contentPadding = PaddingValues(top = 2.dp, bottom = bottomContentPadding)
       ) {
-        items(MusicSubFilter.entries, key = { it.name }) { filter ->
-          FilterChip(
-            selected = selectedFilter == filter,
-            onClick = { onSelectFilter(filter) },
-            label = { Text(filter.label) },
-            colors = FilterChipDefaults.filterChipColors(
-              selectedContainerColor = MaterialTheme.colorScheme.primary,
-              selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-            ),
-            modifier = Modifier.testTag("music_filter_${filter.name.lowercase()}")
-          )
+        if (isLoading && audioTracks.isEmpty()) {
+          item {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(40.dp),
+              contentAlignment = Alignment.Center
+            ) {
+              CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+          }
         }
-        item {
-          FilterChip(
-            selected = false,
-            onClick = onOpenStats,
-            leadingIcon = {
-              Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(16.dp))
-            },
-            label = { Text("Stats") },
-            modifier = Modifier.testTag("open_stats_chip")
-          )
-        }
-      }
-    }
 
-    if (isLoading && audioTracks.isEmpty()) {
-      item {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(40.dp),
-          contentAlignment = Alignment.Center
-        ) {
-          CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-        }
-      }
-    }
-
-    // Smart Mixes Carousel
-    if ((selectedFilter == MusicSubFilter.ALL || selectedFilter == MusicSubFilter.SMART) && smartMixes.isNotEmpty()) {
-      item {
-        SectionHeader(title = "Smart Mixes", trailing = "Auto-curated")
-      }
+        // Smart Mixes Carousel
+        if ((activeFilter == MusicSubFilter.ALL || activeFilter == MusicSubFilter.SMART) && smartMixes.isNotEmpty()) {
+          item {
+            SectionHeader(title = "Smart Mixes", trailing = "Auto-curated")
+          }
       item {
         LazyRow(
           contentPadding = PaddingValues(horizontal = 16.dp),
@@ -275,7 +292,7 @@ fun MusicTabContent(
     }
 
     // Playlists Row
-    if (selectedFilter == MusicSubFilter.ALL || selectedFilter == MusicSubFilter.PLAYLISTS) {
+    if (activeFilter == MusicSubFilter.ALL || activeFilter == MusicSubFilter.PLAYLISTS) {
       item {
         Row(
           modifier = Modifier
@@ -378,7 +395,7 @@ fun MusicTabContent(
     }
 
     // Recently Added Row
-    if (selectedFilter == MusicSubFilter.ALL && recentlyAddedTracks.isNotEmpty()) {
+    if (activeFilter == MusicSubFilter.ALL && recentlyAddedTracks.isNotEmpty()) {
       item {
         SectionHeader(title = "Recently Added", trailing = "${recentlyAddedTracks.size} new")
       }
@@ -400,7 +417,7 @@ fun MusicTabContent(
     }
 
     // Recently Listened Row
-    if (selectedFilter == MusicSubFilter.ALL && recentlyListenedTracks.isNotEmpty()) {
+    if (activeFilter == MusicSubFilter.ALL && recentlyListenedTracks.isNotEmpty()) {
       item {
         SectionHeader(title = "Recently Listened", trailing = "Suggested")
       }
@@ -422,12 +439,12 @@ fun MusicTabContent(
     }
 
     // Track List (All or Favorites)
-    val displayedTracks = when (selectedFilter) {
+    val displayedTracks = when (activeFilter) {
       MusicSubFilter.FAVORITES -> favoriteTracks
       else -> audioTracks
     }
 
-    if (selectedFilter == MusicSubFilter.ALL || selectedFilter == MusicSubFilter.FAVORITES) {
+    if (activeFilter == MusicSubFilter.ALL || activeFilter == MusicSubFilter.FAVORITES) {
       item {
         Row(
           modifier = Modifier
@@ -438,7 +455,7 @@ fun MusicTabContent(
         ) {
           Column {
             Text(
-              text = if (selectedFilter == MusicSubFilter.FAVORITES) "Favorite Tracks" else "Library",
+              text = if (activeFilter == MusicSubFilter.FAVORITES) "Favorite Tracks" else "Library",
               style = MaterialTheme.typography.headlineMedium,
               color = MaterialTheme.colorScheme.onBackground
             )
@@ -475,6 +492,8 @@ fun MusicTabContent(
           onAddToPlaylist = { addTargetTrack = track },
           onDownload = { onDownloadOffline(track) }
         )
+      }
+    }
       }
     }
   }

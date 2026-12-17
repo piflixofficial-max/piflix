@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -80,7 +81,10 @@ import com.example.media.MusicPlayerUiState
 import com.example.media.PlaybackProgress
 import com.example.ui.components.PiFlixArtwork
 import com.example.ui.components.SwipeBackContainer
+import com.example.ui.components.bidirectionalHorizontalSpec
+import com.example.ui.components.bidirectionalIconSpec
 import com.example.ui.components.formatTimeMs
+import com.example.ui.components.rememberIsLowEndDevice
 import com.example.ui.theme.LocalPiFlixColors
 import kotlinx.coroutines.flow.StateFlow
 
@@ -96,12 +100,13 @@ fun MiniPlayerPill(
 ) {
   val track = playerState.currentTrack ?: return
   val extColors = LocalPiFlixColors.current
+  val lowEnd = rememberIsLowEndDevice()
 
   Surface(
     shape = RoundedCornerShape(24.dp),
     color = extColors.glassPill,
     border = BorderStroke(1.dp, extColors.glassBorder),
-    shadowElevation = 6.dp,
+    shadowElevation = if (lowEnd) 2.dp else 6.dp,
     modifier = modifier
       .fillMaxWidth()
       .padding(horizontal = 14.dp)
@@ -117,31 +122,46 @@ fun MiniPlayerPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
       ) {
-        PiFlixArtwork(
-          remotePathOrUrl = track.poster ?: "/api/poster/${track.id}?w=200",
-          localFilePath = offlineMap["audio_${track.id}"]?.localCoverPath,
-          contentDescription = track.title,
-          fallbackIcon = Icons.Rounded.MusicNote,
-          modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-        )
+        AnimatedContent(
+          targetState = playerState.currentIndex to track,
+          contentKey = { it.second.id },
+          transitionSpec = {
+            bidirectionalHorizontalSpec(forward = targetState.first >= initialState.first, lowEnd = lowEnd)
+          },
+          modifier = Modifier.weight(1f),
+          label = "mini_player_track_switch"
+        ) { (_, currentTrack) ->
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            PiFlixArtwork(
+              remotePathOrUrl = currentTrack.poster ?: "/api/poster/${currentTrack.id}?w=200",
+              localFilePath = offlineMap["audio_${currentTrack.id}"]?.localCoverPath,
+              contentDescription = currentTrack.title,
+              fallbackIcon = Icons.Rounded.MusicNote,
+              modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+            )
 
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = track.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-          Text(
-            text = track.artist ?: "Pi Flix",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = currentTrack.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Text(
+                text = currentTrack.artist ?: "Pi Flix",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
         }
 
         IconButton(
@@ -150,11 +170,17 @@ fun MiniPlayerPill(
             .size(48.dp)
             .testTag("mini_player_play_pause")
         ) {
-          Icon(
-            imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = "Play or pause",
-            tint = MaterialTheme.colorScheme.primary
-          )
+          AnimatedContent(
+            targetState = playerState.isPlaying,
+            transitionSpec = { bidirectionalIconSpec(lowEnd) },
+            label = "mini_play_pause_icon"
+          ) { playing ->
+            Icon(
+              imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+              contentDescription = "Play or pause",
+              tint = MaterialTheme.colorScheme.primary
+            )
+          }
         }
 
         IconButton(
@@ -218,6 +244,7 @@ fun NowPlayingSheet(
   onClose: () -> Unit
 ) {
   val track = playerState.currentTrack
+  val lowEnd = rememberIsLowEndDevice()
   var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Player, 1 = Lyrics, 2 = Queue
   var showSaveQueueDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -312,172 +339,211 @@ fun NowPlayingSheet(
         return@SwipeBackContainer
       }
 
-      when (selectedTab) {
-        0 -> {
-          // Artwork + Metadata + Controls
-          Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceEvenly,
-            horizontalAlignment = Alignment.CenterHorizontally
-          ) {
-            Surface(
-              shape = RoundedCornerShape(28.dp),
-              shadowElevation = 18.dp,
-              modifier = Modifier
-                .fillMaxWidth(0.86f)
-                .height(300.dp)
-            ) {
-              PiFlixArtwork(
-                remotePathOrUrl = track.poster ?: "/api/poster/${track.id}?w=720",
-                localFilePath = offlineMap["audio_${track.id}"]?.localCoverPath,
-                contentDescription = track.title,
-                fallbackIcon = Icons.Rounded.MusicNote,
-                modifier = Modifier.fillMaxSize()
-              )
-            }
-
+      AnimatedContent(
+        targetState = selectedTab,
+        transitionSpec = {
+          bidirectionalHorizontalSpec(forward = targetState >= initialState, lowEnd = lowEnd)
+        },
+        modifier = Modifier.weight(1f),
+        label = "now_playing_tab_switch"
+      ) { tabIdx ->
+        when (tabIdx) {
+          0 -> {
+            // Artwork + Metadata + Controls
             Column(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalAlignment = Alignment.Start
+              modifier = Modifier.fillMaxSize(),
+              verticalArrangement = Arrangement.SpaceEvenly,
+              horizontalAlignment = Alignment.CenterHorizontally
             ) {
+              AnimatedContent(
+                targetState = playerState.currentIndex to track,
+                contentKey = { it.second.id },
+                transitionSpec = {
+                  bidirectionalHorizontalSpec(forward = targetState.first >= initialState.first, lowEnd = lowEnd)
+                },
+                label = "now_playing_artwork_track_switch"
+              ) { (_, shownTrack) ->
+                Surface(
+                  shape = RoundedCornerShape(28.dp),
+                  shadowElevation = if (lowEnd) 4.dp else 14.dp,
+                  modifier = Modifier
+                    .fillMaxWidth(0.86f)
+                    .height(300.dp)
+                ) {
+                  PiFlixArtwork(
+                    remotePathOrUrl = shownTrack.poster ?: "/api/poster/${shownTrack.id}?w=720",
+                    localFilePath = offlineMap["audio_${shownTrack.id}"]?.localCoverPath,
+                    contentDescription = shownTrack.title,
+                    fallbackIcon = Icons.Rounded.MusicNote,
+                    modifier = Modifier.fillMaxSize()
+                  )
+                }
+              }
+
+              Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.Start
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                  AnimatedContent(
+                    targetState = playerState.currentIndex to track,
+                    contentKey = { it.second.id },
+                    transitionSpec = {
+                      bidirectionalHorizontalSpec(forward = targetState.first >= initialState.first, lowEnd = lowEnd)
+                    },
+                    modifier = Modifier.weight(1f),
+                    label = "now_playing_meta_track_switch"
+                  ) { (_, shownTrack) ->
+                    Column {
+                      Text(
+                        text = shownTrack.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                      Text(
+                        text = buildString {
+                          append(shownTrack.artist ?: "Unknown Artist")
+                          if (!shownTrack.album.isNullOrBlank() && shownTrack.album != "Unknown Album") {
+                            append(" • ${shownTrack.album}")
+                          }
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
+                  }
+
+                  Row {
+                    IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
+                      AnimatedContent(
+                        targetState = playerState.isCurrentFavorite,
+                        transitionSpec = { bidirectionalIconSpec(lowEnd) },
+                        label = "now_playing_fav_icon"
+                      ) { isFav ->
+                        Icon(
+                          imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                          contentDescription = "Favorite",
+                          tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                      }
+                    }
+                    IconButton(onClick = { onDownloadTrack(track) }, modifier = Modifier.size(48.dp)) {
+                      Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Download offline",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                      )
+                    }
+                  }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                NowPlayingScrubber(
+                  progressFlow = progressFlow,
+                  onSeekTo = onSeekTo
+                )
+              }
+
+              // Primary Playback Controls
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
               ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                  Text(
-                    text = buildString {
-                      append(track.artist ?: "Unknown Artist")
-                      if (!track.album.isNullOrBlank() && track.album != "Unknown Album") {
-                        append(" • ${track.album}")
-                      }
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                }
-
-                Row {
-                  IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                      imageVector = if (playerState.isCurrentFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                      contentDescription = "Favorite",
-                      tint = if (playerState.isCurrentFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                  }
-                  IconButton(onClick = { onDownloadTrack(track) }, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                      imageVector = Icons.Rounded.Download,
-                      contentDescription = "Download offline",
-                      tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                  }
-                }
-              }
-
-              Spacer(modifier = Modifier.height(10.dp))
-
-              NowPlayingScrubber(
-                progressFlow = progressFlow,
-                onSeekTo = onSeekTo
-              )
-            }
-
-            // Primary Playback Controls
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceEvenly,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp)) {
-                Icon(
-                  imageVector = Icons.Rounded.Shuffle,
-                  contentDescription = "Shuffle",
-                  tint = if (playerState.shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-              }
-              IconButton(onClick = onSkipPrev, modifier = Modifier.size(54.dp)) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(34.dp))
-              }
-              Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                shadowElevation = 8.dp,
-                modifier = Modifier
-                  .size(72.dp)
-                  .clip(CircleShape)
-                  .clickable(onClick = onTogglePlayPause)
-                  .testTag("now_playing_play_pause")
-              ) {
-                Box(contentAlignment = Alignment.Center) {
+                IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp)) {
                   Icon(
-                    imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = "Play or pause",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(36.dp)
+                    imageVector = Icons.Rounded.Shuffle,
+                    contentDescription = "Shuffle",
+                    tint = if (playerState.shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+                IconButton(onClick = onSkipPrev, modifier = Modifier.size(54.dp)) {
+                  Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(34.dp))
+                }
+                Surface(
+                  shape = CircleShape,
+                  color = MaterialTheme.colorScheme.primary,
+                  shadowElevation = if (lowEnd) 2.dp else 8.dp,
+                  modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onTogglePlayPause)
+                    .testTag("now_playing_play_pause")
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    AnimatedContent(
+                      targetState = playerState.isPlaying,
+                      transitionSpec = { bidirectionalIconSpec(lowEnd) },
+                      label = "now_playing_play_pause_icon"
+                    ) { playing ->
+                      Icon(
+                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "Play or pause",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(36.dp)
+                      )
+                    }
+                  }
+                }
+                IconButton(onClick = onSkipNext, modifier = Modifier.size(54.dp)) {
+                  Icon(Icons.Rounded.SkipNext, contentDescription = "Next", modifier = Modifier.size(34.dp))
+                }
+                IconButton(onClick = onCycleRepeat, modifier = Modifier.size(48.dp)) {
+                  Icon(
+                    imageVector = if (playerState.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    contentDescription = "Repeat mode",
+                    tint = if (playerState.repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                   )
                 }
               }
-              IconButton(onClick = onSkipNext, modifier = Modifier.size(54.dp)) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", modifier = Modifier.size(34.dp))
-              }
-              IconButton(onClick = onCycleRepeat, modifier = Modifier.size(48.dp)) {
-                Icon(
-                  imageVector = if (playerState.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                  contentDescription = "Repeat mode",
-                  tint = if (playerState.repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+
+              // Smart Audio Feature Chips (AutoMix / Vibe / LUFS Normalization)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+              ) {
+                FilterChip(
+                  selected = playerState.autoMixEnabled,
+                  onClick = onToggleAutoMix,
+                  leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                  label = { Text("AutoMix") }
+                )
+                FilterChip(
+                  selected = playerState.vibeMode,
+                  onClick = onToggleVibeMode,
+                  leadingIcon = { Icon(Icons.Rounded.Lyrics, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                  label = { Text(if (playerState.vibeMode) "Vibe" else "BPM") }
+                )
+                FilterChip(
+                  selected = playerState.normalizeVolume,
+                  onClick = onToggleNormalize,
+                  leadingIcon = { Icon(Icons.Rounded.Equalizer, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                  label = { Text("LUFS") }
                 )
               }
-            }
-
-            // Smart Audio Feature Chips (AutoMix / Vibe / LUFS Normalization)
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-            ) {
-              FilterChip(
-                selected = playerState.autoMixEnabled,
-                onClick = onToggleAutoMix,
-                leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = { Text("AutoMix") }
-              )
-              FilterChip(
-                selected = playerState.vibeMode,
-                onClick = onToggleVibeMode,
-                leadingIcon = { Icon(Icons.Rounded.Lyrics, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = { Text(if (playerState.vibeMode) "Vibe" else "BPM") }
-              )
-              FilterChip(
-                selected = playerState.normalizeVolume,
-                onClick = onToggleNormalize,
-                leadingIcon = { Icon(Icons.Rounded.Equalizer, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = { Text("LUFS") }
-              )
             }
           }
-        }
 
-        1 -> {
-          // Synced Lyrics HUD
-          LyricsHudPane(
-            playerState = playerState,
-            progressFlow = progressFlow,
-            onSeekTo = onSeekTo,
-            onRefresh = onRefreshLyrics
-          )
-        }
+          1 -> {
+            // Synced Lyrics HUD
+            LyricsHudPane(
+              playerState = playerState,
+              progressFlow = progressFlow,
+              onSeekTo = onSeekTo,
+              onRefresh = onRefreshLyrics
+            )
+          }
 
-        else -> {
+          else -> {
           // Queue Pane
           Column(modifier = Modifier.fillMaxSize()) {
             Row(
@@ -564,6 +630,7 @@ fun NowPlayingSheet(
       }
     }
   }
+}
 }
 
 @Composable

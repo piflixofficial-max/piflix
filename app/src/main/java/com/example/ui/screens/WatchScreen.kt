@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,6 +71,8 @@ import com.example.ui.components.DetailTopBar
 import com.example.ui.components.PiFlixArtwork
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.SwipeBackContainer
+import com.example.ui.components.bidirectionalHorizontalSpec
+import com.example.ui.components.rememberIsLowEndDevice
 
 enum class WatchFilter(val label: String) {
   ALL("All"),
@@ -92,13 +95,7 @@ fun WatchTabContent(
   bottomContentPadding: Dp
 ) {
   var filter by rememberSaveable { mutableStateOf(WatchFilter.ALL) }
-  val filtered = remember(videoItems, filter) {
-    when (filter) {
-      WatchFilter.ALL -> videoItems
-      WatchFilter.MOVIES -> videoItems.filter { !it.isSeries }
-      WatchFilter.SERIES -> videoItems.filter { it.isSeries }
-    }
-  }
+  val lowEnd = rememberIsLowEndDevice()
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val columns = when {
@@ -107,134 +104,152 @@ fun WatchTabContent(
       else -> 2
     }
 
-    LazyVerticalGrid(
-      columns = GridCells.Fixed(columns),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomContentPadding),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-      modifier = Modifier
-        .fillMaxSize()
-        .testTag("watch_tab_grid")
-    ) {
-      item(span = { GridItemSpan(maxLineSpan) }) {
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.padding(vertical = 4.dp)
-        ) {
-          items(WatchFilter.entries) { item ->
-            FilterChip(
-              selected = filter == item,
-              onClick = { filter = item },
-              label = { Text(item.label) },
-              colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-              ),
-              modifier = Modifier.testTag("watch_filter_${item.name.lowercase()}")
-            )
-          }
-          item {
-            FilterChip(
-              selected = false,
-              onClick = onOpenWatchPartyLobby,
-              leadingIcon = {
-                Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
-              },
-              label = { Text("Watch Party") },
-              modifier = Modifier.testTag("watch_party_chip")
-            )
-          }
-          item {
-            FilterChip(
-              selected = false,
-              onClick = onRescanLibrary,
-              leadingIcon = {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-              },
-              label = { Text("Rescan") },
-              modifier = Modifier.testTag("rescan_library_chip")
-            )
-          }
+    Column(modifier = Modifier.fillMaxSize()) {
+      LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+      ) {
+        items(WatchFilter.entries, key = { it.name }) { item ->
+          FilterChip(
+            selected = filter == item,
+            onClick = { filter = item },
+            label = { Text(item.label) },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = MaterialTheme.colorScheme.primary,
+              selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            modifier = Modifier.testTag("watch_filter_${item.name.lowercase()}")
+          )
+        }
+        item {
+          FilterChip(
+            selected = false,
+            onClick = onOpenWatchPartyLobby,
+            leadingIcon = {
+              Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
+            },
+            label = { Text("Watch Party") },
+            modifier = Modifier.testTag("watch_party_chip")
+          )
+        }
+        item {
+          FilterChip(
+            selected = false,
+            onClick = onRescanLibrary,
+            leadingIcon = {
+              Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            },
+            label = { Text("Rescan") },
+            modifier = Modifier.testTag("rescan_library_chip")
+          )
         }
       }
 
-      if (continueWatching.isNotEmpty()) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              text = "Continue Watching",
-              style = MaterialTheme.typography.headlineMedium,
-              color = MaterialTheme.colorScheme.onBackground
-            )
-            LazyRow(
-              horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-              items(continueWatching, key = { it.id }) { cw ->
-                ContinueWatchingCard(
-                  item = cw,
-                  onClick = {
-                    onPlayVideo(cw.id, cw.title, 0.0, null)
-                  }
+      AnimatedContent(
+        targetState = filter,
+        transitionSpec = {
+          bidirectionalHorizontalSpec(forward = targetState.ordinal >= initialState.ordinal, lowEnd = lowEnd)
+        },
+        modifier = Modifier.weight(1f),
+        label = "watch_filter_switch"
+      ) { activeFilter ->
+        val filtered = remember(videoItems, activeFilter) {
+          when (activeFilter) {
+            WatchFilter.ALL -> videoItems
+            WatchFilter.MOVIES -> videoItems.filter { !it.isSeries }
+            WatchFilter.SERIES -> videoItems.filter { it.isSeries }
+          }
+        }
+
+        LazyVerticalGrid(
+          columns = GridCells.Fixed(columns),
+          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomContentPadding),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+          modifier = Modifier
+            .fillMaxSize()
+            .testTag("watch_tab_grid")
+        ) {
+          if (activeFilter == WatchFilter.ALL && continueWatching.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                  text = "Continue Watching",
+                  style = MaterialTheme.typography.headlineMedium,
+                  color = MaterialTheme.colorScheme.onBackground
                 )
+                LazyRow(
+                  horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                  items(continueWatching, key = { it.id }) { cw ->
+                    ContinueWatchingCard(
+                      item = cw,
+                      onClick = {
+                        onPlayVideo(cw.id, cw.title, 0.0, null)
+                      }
+                    )
+                  }
+                }
               }
             }
           }
-        }
-      }
 
-      item(span = { GridItemSpan(maxLineSpan) }) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.Bottom
-        ) {
-          Text(
-            text = when (filter) {
-              WatchFilter.ALL -> "Movies & Series"
-              WatchFilter.MOVIES -> "Movies"
-              WatchFilter.SERIES -> "Web Series"
-            },
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground
-          )
-          Text(
-            text = "${filtered.size} titles",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-        }
-      }
+          item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.Bottom
+            ) {
+              Text(
+                text = when (activeFilter) {
+                  WatchFilter.ALL -> "Movies & Series"
+                  WatchFilter.MOVIES -> "Movies"
+                  WatchFilter.SERIES -> "Web Series"
+                },
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground
+              )
+              Text(
+                text = "${filtered.size} titles",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
 
-      if (isLoading && filtered.isEmpty()) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(40.dp),
-            contentAlignment = Alignment.Center
-          ) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+          if (isLoading && filtered.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(40.dp),
+                contentAlignment = Alignment.Center
+              ) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+              }
+            }
+          }
+
+          items(filtered, key = { "${it.id}_${it.showTitle.orEmpty()}" }) { item ->
+            val offline = offlineMap["video_${item.id}"]
+            VideoPosterCard(
+              item = item,
+              offlineStatus = offline?.status,
+              onClick = {
+                if (item.isSeries && !item.showTitle.isNullOrBlank()) {
+                  onOpenSeries(item.showTitle)
+                } else {
+                  onPlayVideo(item.id, item.title, 0.0, null)
+                }
+              },
+              onDownload = { onDownloadVideo(item) },
+              onStartWatchParty = { onStartWatchParty(item) }
+            )
           }
         }
-      }
-
-      items(filtered, key = { "${it.id}_${it.showTitle.orEmpty()}" }) { item ->
-        val offline = offlineMap["video_${item.id}"]
-        VideoPosterCard(
-          item = item,
-          offlineStatus = offline?.status,
-          onClick = {
-            if (item.isSeries && !item.showTitle.isNullOrBlank()) {
-              onOpenSeries(item.showTitle)
-            } else {
-              onPlayVideo(item.id, item.title, 0.0, null)
-            }
-          },
-          onDownload = { onDownloadVideo(item) },
-          onStartWatchParty = { onStartWatchParty(item) }
-        )
       }
     }
   }
@@ -535,117 +550,130 @@ fun SeriesDetailOverlay(
           CircularProgressIndicator()
         }
       } else {
-        LazyColumn(
-          modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-          items(seasonEpisodes, key = { it.id }) { ep ->
-            val offline = offlineMap["video_${ep.id}"]
-            Surface(
-              shape = RoundedCornerShape(18.dp),
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(
-                1.dp,
-                if (ep.isNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-              ),
-              modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .clickable { onPlayEpisode(ep) }
-                .testTag("episode_row_${ep.id}")
-            ) {
-              Column {
-                Row(
-                  modifier = Modifier.padding(10.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .width(98.dp)
-                      .height(62.dp)
-                      .clip(RoundedCornerShape(12.dp))
+        val lowEnd = rememberIsLowEndDevice()
+        AnimatedContent(
+          targetState = activeSeason,
+          transitionSpec = {
+            bidirectionalHorizontalSpec(forward = targetState >= initialState, lowEnd = lowEnd)
+          },
+          modifier = Modifier.weight(1f),
+          label = "series_season_switch"
+        ) { shownSeason ->
+          val shownEpisodes = remember(episodes, shownSeason) {
+            episodes.filter { (it.seasonNum ?: 1) == shownSeason }
+          }
+          LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            items(shownEpisodes, key = { it.id }) { ep ->
+              val offline = offlineMap["video_${ep.id}"]
+              Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                  1.dp,
+                  if (ep.isNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(18.dp))
+                  .clickable { onPlayEpisode(ep) }
+                  .testTag("episode_row_${ep.id}")
+              ) {
+                Column {
+                  Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                   ) {
-                    PiFlixArtwork(
-                      remotePathOrUrl = ep.poster ?: "/api/poster/${ep.id}?w=320",
-                      contentDescription = ep.title,
-                      fallbackIcon = Icons.Rounded.Movie,
-                      modifier = Modifier.fillMaxSize()
-                    )
-                    Surface(
-                      shape = CircleShape,
-                      color = Color.Black.copy(alpha = 0.6f),
+                    Box(
                       modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(30.dp)
+                        .width(98.dp)
+                        .height(62.dp)
+                        .clip(RoundedCornerShape(12.dp))
                     ) {
-                      Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                      }
-                    }
-                  }
-
-                  Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                      Text(
-                        text = "S%02dE%02d".format(ep.seasonNum ?: 1, ep.episodeNum ?: 0),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                      PiFlixArtwork(
+                        remotePathOrUrl = ep.poster ?: "/api/poster/${ep.id}?w=320",
+                        contentDescription = ep.title,
+                        fallbackIcon = Icons.Rounded.Movie,
+                        modifier = Modifier.fillMaxSize()
                       )
-                      if (ep.isNext) {
-                        StatusPillBadge(text = "UP NEXT")
+                      Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.6f),
+                        modifier = Modifier
+                          .align(Alignment.Center)
+                          .size(30.dp)
+                      ) {
+                        Box(contentAlignment = Alignment.Center) {
+                          Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
                       }
                     }
-                    Text(
-                      text = ep.title,
-                      style = MaterialTheme.typography.titleMedium,
-                      maxLines = 2,
-                      overflow = TextOverflow.Ellipsis
+
+                    Column(modifier = Modifier.weight(1f)) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                      ) {
+                        Text(
+                          text = "S%02dE%02d".format(ep.seasonNum ?: 1, ep.episodeNum ?: 0),
+                          style = MaterialTheme.typography.labelMedium,
+                          color = MaterialTheme.colorScheme.primary
+                        )
+                        if (ep.isNext) {
+                          StatusPillBadge(text = "UP NEXT")
+                        }
+                      }
+                      Text(
+                        text = ep.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
+
+                    IconButton(
+                      onClick = { onMarkWatched(ep.id, !ep.watched) },
+                      modifier = Modifier.size(40.dp)
+                    ) {
+                      Icon(
+                        imageVector = if (ep.watched) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline,
+                        contentDescription = "Mark watched",
+                        tint = if (ep.watched) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                      )
+                    }
+
+                    IconButton(
+                      onClick = { onStartWatchParty(ep) },
+                      modifier = Modifier.size(40.dp)
+                    ) {
+                      Icon(Icons.Rounded.Groups, contentDescription = "Watch party")
+                    }
+
+                    IconButton(
+                      onClick = { onDownloadEpisode(ep) },
+                      enabled = offline?.status != OfflineStatus.COMPLETED && offline?.status != OfflineStatus.DOWNLOADING,
+                      modifier = Modifier.size(40.dp)
+                    ) {
+                      Icon(
+                        imageVector = if (offline?.status == OfflineStatus.COMPLETED) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                        contentDescription = "Download episode",
+                        tint = if (offline?.status == OfflineStatus.COMPLETED) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                      )
+                    }
+                  }
+                  if (ep.pct > 0) {
+                    LinearProgressIndicator(
+                      progress = { (ep.pct / 100f).coerceIn(0f, 1f) },
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp),
+                      color = MaterialTheme.colorScheme.primary
                     )
                   }
-
-                  IconButton(
-                    onClick = { onMarkWatched(ep.id, !ep.watched) },
-                    modifier = Modifier.size(40.dp)
-                  ) {
-                    Icon(
-                      imageVector = if (ep.watched) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline,
-                      contentDescription = "Mark watched",
-                      tint = if (ep.watched) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                  }
-
-                  IconButton(
-                    onClick = { onStartWatchParty(ep) },
-                    modifier = Modifier.size(40.dp)
-                  ) {
-                    Icon(Icons.Rounded.Groups, contentDescription = "Watch party")
-                  }
-
-                  IconButton(
-                    onClick = { onDownloadEpisode(ep) },
-                    enabled = offline?.status != OfflineStatus.COMPLETED && offline?.status != OfflineStatus.DOWNLOADING,
-                    modifier = Modifier.size(40.dp)
-                  ) {
-                    Icon(
-                      imageVector = if (offline?.status == OfflineStatus.COMPLETED) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
-                      contentDescription = "Download episode",
-                      tint = if (offline?.status == OfflineStatus.COMPLETED) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                  }
-                }
-                if (ep.pct > 0) {
-                  LinearProgressIndicator(
-                    progress = { (ep.pct / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .height(3.dp),
-                    color = MaterialTheme.colorScheme.primary
-                  )
                 }
               }
             }

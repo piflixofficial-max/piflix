@@ -1,19 +1,27 @@
 package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -62,7 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,12 +85,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalPiFlixColors
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 data class NavTabSpec(
   val id: String,
@@ -118,9 +124,14 @@ fun PushOverDrawerLayout(
 ) {
   BackHandler(enabled = isDrawerOpen) { onDismissDrawer() }
 
+  val lowEnd = rememberIsLowEndDevice()
   val rawProgress by animateFloatAsState(
     targetValue = if (isDrawerOpen) 1f else 0f,
-    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+    animationSpec = if (lowEnd) {
+      tween(170, easing = FastOutSlowInEasing)
+    } else {
+      spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+    },
     label = "push_drawer_progress"
   )
   val progress = rawProgress.coerceIn(0f, 1f)
@@ -157,7 +168,7 @@ fun PushOverDrawerLayout(
           scaleX = scale
           scaleY = scale
           translationX = size.width * 0.68f * progress
-          shadowElevation = if (progress > 0.01f) 32f else 0f
+          shadowElevation = if (!lowEnd && progress > 0.01f) 24f else 0f
           shape = RoundedCornerShape(corner)
           clip = progress > 0.01f
         }
@@ -169,7 +180,9 @@ fun PushOverDrawerLayout(
         Box(
           modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = (0.22f * progress).coerceIn(0f, 1f)))
+            .drawBehind {
+              drawRect(Color.Black.copy(alpha = (0.22f * progress).coerceIn(0f, 1f)))
+            }
             .then(
               if (isDrawerOpen) {
                 Modifier.clickable(
@@ -233,15 +246,21 @@ fun rememberTactileNestedScroll(
 fun CollapsingEditorialHeader(
   title: String,
   subtitle: String,
+  pageIndex: Int = 0,
   collapseFraction: () -> Float,
   onOpenDrawer: () -> Unit,
   trailingContent: @Composable () -> Unit = {}
 ) {
+  val lowEnd = rememberIsLowEndDevice()
   val clamped = collapseFraction().coerceIn(0f, 1f)
   val titleSize = (34f - (14f * clamped)).sp
   val expandedHeight by animateDpAsState(
     targetValue = (96f - (40f * clamped)).dp,
-    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+    animationSpec = if (lowEnd) {
+      tween(140, easing = FastOutSlowInEasing)
+    } else {
+      spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+    },
     label = "header_height"
   )
 
@@ -277,42 +296,60 @@ fun CollapsingEditorialHeader(
               tint = MaterialTheme.colorScheme.onBackground
             )
           }
-          if (clamped > 0.55f) {
-            Text(
-              text = title,
-              style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onBackground,
-              maxLines = 1
-            )
-          } else {
-            PiFlixWordmark(fontSize = 21.sp, showBadge = true)
+          AnimatedContent(
+            targetState = clamped > 0.55f,
+            transitionSpec = {
+              val ms = if (lowEnd) 120 else 160
+              (fadeIn(tween(ms)) + slideInVertically(tween(ms)) { if (targetState) it / 3 else -it / 3 }) togetherWith
+                (fadeOut(tween(ms)) + slideOutVertically(tween(ms)) { if (targetState) -it / 3 else it / 3 })
+            },
+            label = "header_top_title_morph"
+          ) { isCollapsed ->
+            if (isCollapsed) {
+              Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1
+              )
+            } else {
+              PiFlixWordmark(fontSize = 21.sp, showBadge = true)
+            }
           }
         }
         trailingContent()
       }
 
       if (clamped < 0.72f) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, bottom = 2.dp)
-            .graphicsLayer { alpha = (1f - clamped * 1.4f).coerceIn(0f, 1f) },
-          verticalAlignment = Alignment.Bottom,
-          horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-          Text(
-            text = title,
-            style = MaterialTheme.typography.displayLarge.copy(fontSize = titleSize),
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-          Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 6.dp)
-          )
+        AnimatedContent(
+          targetState = pageIndex,
+          transitionSpec = {
+            bidirectionalHorizontalSpec(forward = targetState >= initialState, lowEnd = lowEnd)
+          },
+          label = "editorial_header_tab_switch"
+        ) { _ ->
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(start = 8.dp, bottom = 2.dp)
+              .graphicsLayer { alpha = (1f - clamped * 1.4f).coerceIn(0f, 1f) },
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Text(
+              text = title,
+              style = MaterialTheme.typography.displayLarge.copy(fontSize = titleSize),
+              color = MaterialTheme.colorScheme.onBackground,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            Text(
+              text = subtitle,
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(bottom = 6.dp)
+            )
+          }
         }
       }
     }
@@ -561,7 +598,11 @@ fun FloatingPillNavBar(
                     rotationZ = iconTilt
                   }
               )
-              AnimatedVisibility(visible = !isCompact) {
+              AnimatedVisibility(
+                visible = !isCompact,
+                enter = fadeIn(tween(130)) + expandVertically(tween(150)),
+                exit = fadeOut(tween(110)) + shrinkVertically(tween(130))
+              ) {
                 Text(
                   text = tab.label,
                   style = MaterialTheme.typography.labelSmall,
@@ -634,8 +675,8 @@ fun BottomSearchOverlay(
 
   AnimatedVisibility(
     visible = visible,
-    enter = fadeIn(tween(180)),
-    exit = fadeOut(tween(150))
+    enter = fadeIn(tween(180)) + slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 10 },
+    exit = fadeOut(tween(140)) + slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it / 10 }
   ) {
     Box(
       modifier = Modifier
@@ -744,7 +785,12 @@ fun SwipeBackContainer(
   Box(
     modifier = modifier
       .fillMaxSize()
-      .background(Color.Black.copy(alpha = (0.38f * (1f - (offsetX.value / containerWidth))).coerceIn(0f, 0.38f)))
+      .drawBehind {
+        val alpha = (0.36f * (1f - (offsetX.value / containerWidth))).coerceIn(0f, 0.36f)
+        if (alpha > 0.005f) {
+          drawRect(Color.Black.copy(alpha = alpha))
+        }
+      }
       .then(
         if (enableDrag) {
           Modifier.pointerInput(Unit) {
@@ -753,16 +799,16 @@ fun SwipeBackContainer(
               onDragEnd = {
                 scope.launch {
                   if (offsetX.value > containerWidth * 0.28f) {
-                    offsetX.animateTo(containerWidth, tween(180))
+                    offsetX.animateTo(containerWidth, tween(160, easing = FastOutSlowInEasing))
                     onBack()
                   } else {
-                    offsetX.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium))
+                    offsetX.animateTo(0f, tween(170, easing = FastOutSlowInEasing))
                   }
                 }
               },
               onDragCancel = {
                 scope.launch {
-                  offsetX.animateTo(0f, spring())
+                  offsetX.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
                 }
               },
               onHorizontalDrag = { _, dragAmount ->
@@ -779,8 +825,7 @@ fun SwipeBackContainer(
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-        .shadow(if (offsetX.value > 4f) 24.dp else 0.dp)
+        .graphicsLayer { translationX = offsetX.value }
         .background(MaterialTheme.colorScheme.background)
     ) {
       content()

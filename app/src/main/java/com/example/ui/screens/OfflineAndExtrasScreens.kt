@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,8 +84,10 @@ import com.example.ui.components.PiFlixArtwork
 import com.example.ui.components.PiFlixWordmark
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.SwipeBackContainer
+import com.example.ui.components.bidirectionalHorizontalSpec
 import com.example.ui.components.defaultFallbackIconFor
 import com.example.ui.components.formatFileSize
+import com.example.ui.components.rememberIsLowEndDevice
 
 enum class OfflineFilter(val label: String, val type: String?) {
   ALL("All", null),
@@ -102,21 +105,18 @@ fun OfflineTabContent(
   bottomContentPadding: Dp
 ) {
   var filter by rememberSaveable { mutableStateOf(OfflineFilter.ALL) }
-  val filtered = remember(offlineItems, filter) {
-    filter.type?.let { t -> offlineItems.filter { it.mediaType == t } } ?: offlineItems
-  }
+  val lowEnd = rememberIsLowEndDevice()
   val totalBytes = remember(offlineItems) {
     offlineItems.filter { it.status == OfflineStatus.COMPLETED }.sumOf { it.fileSizeBytes }
   }
 
-  LazyColumn(
-    modifier = Modifier
-      .fillMaxSize()
-      .testTag("offline_tab_list"),
-    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomContentPadding),
-    verticalArrangement = Arrangement.spacedBy(10.dp)
-  ) {
-    item {
+  Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
       Surface(
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
@@ -149,9 +149,7 @@ fun OfflineTabContent(
           }
         }
       }
-    }
 
-    item {
       LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(OfflineFilter.entries, key = { it.name }) { f ->
           FilterChip(
@@ -167,97 +165,123 @@ fun OfflineTabContent(
       }
     }
 
-    if (filtered.isEmpty()) {
-      item {
-        Surface(
-          shape = RoundedCornerShape(20.dp),
-          color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-          ) {
-            Text("Nothing saved offline yet", style = MaterialTheme.typography.titleLarge)
-            Text(
-              text = "Tap the download icon on any song, movie, episode, or book to save it for flights and Android Auto.",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-          }
-        }
+    AnimatedContent(
+      targetState = filter,
+      transitionSpec = {
+        bidirectionalHorizontalSpec(
+          forward = targetState.ordinal >= initialState.ordinal,
+          lowEnd = lowEnd
+        )
+      },
+      modifier = Modifier
+        .weight(1f)
+        .fillMaxWidth(),
+      label = "offline_filter_transition"
+    ) { activeFilter ->
+      val filtered = remember(offlineItems, activeFilter) {
+        activeFilter.type?.let { t -> offlineItems.filter { it.mediaType == t } } ?: offlineItems
       }
-    }
 
-    items(filtered, key = { it.localKey }) { item ->
-      Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      LazyColumn(
         modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(18.dp))
-          .clickable(enabled = item.status == OfflineStatus.COMPLETED) { onOpenItem(item) }
-          .testTag("offline_item_${item.localKey}")
+          .fillMaxSize()
+          .testTag("offline_tab_list"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomContentPadding),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
       ) {
-        Column {
-          Row(
-            modifier = Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-          ) {
-            PiFlixArtwork(
-              remotePathOrUrl = null,
-              localFilePath = item.localCoverPath,
-              contentDescription = item.title,
-              fallbackIcon = defaultFallbackIconFor(item.mediaType),
-              modifier = Modifier
-                .size(54.dp)
-                .clip(RoundedCornerShape(12.dp))
-            )
-
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-              Text(
-                text = when (item.status) {
-                  OfflineStatus.COMPLETED -> "${item.mediaType.uppercase()} • ${formatFileSize(item.fileSizeBytes)}"
-                  OfflineStatus.DOWNLOADING -> "Downloading ${item.progressPercent}%"
-                  OfflineStatus.FAILED -> item.errorMessage ?: "Download failed"
-                  else -> "Queued..."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (item.status == OfflineStatus.FAILED) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-              )
-            }
-
-            if (item.status == OfflineStatus.FAILED) {
-              IconButton(onClick = { onRetry(item) }) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Retry download")
+        if (filtered.isEmpty()) {
+          item {
+            Surface(
+              shape = RoundedCornerShape(20.dp),
+              color = MaterialTheme.colorScheme.surface,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                Text("Nothing saved offline yet", style = MaterialTheme.typography.titleLarge)
+                Text(
+                  text = "Tap the download icon on any song, movie, episode, or book to save it for flights and Android Auto.",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
               }
             }
-            IconButton(onClick = { onDelete(item.localKey) }) {
-              Icon(Icons.Rounded.Delete, contentDescription = "Remove offline")
-            }
           }
+        }
 
-          if (item.status == OfflineStatus.DOWNLOADING || item.status == OfflineStatus.QUEUED) {
-            LinearProgressIndicator(
-              progress = { (item.progressPercent / 100f).coerceIn(0.05f, 1f) },
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(3.dp),
-              color = MaterialTheme.colorScheme.primary
-            )
+        items(filtered, key = { it.localKey }) { item ->
+          Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(18.dp))
+              .clickable(enabled = item.status == OfflineStatus.COMPLETED) { onOpenItem(item) }
+              .testTag("offline_item_${item.localKey}")
+          ) {
+            Column {
+              Row(
+                modifier = Modifier.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+              ) {
+                PiFlixArtwork(
+                  remotePathOrUrl = null,
+                  localFilePath = item.localCoverPath,
+                  contentDescription = item.title,
+                  fallbackIcon = defaultFallbackIconFor(item.mediaType),
+                  modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                )
+
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  Text(
+                    text = when (item.status) {
+                      OfflineStatus.COMPLETED -> "${item.mediaType.uppercase()} • ${formatFileSize(item.fileSizeBytes)}"
+                      OfflineStatus.DOWNLOADING -> "Downloading ${item.progressPercent}%"
+                      OfflineStatus.FAILED -> item.errorMessage ?: "Download failed"
+                      else -> "Queued..."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (item.status == OfflineStatus.FAILED) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                  )
+                }
+
+                if (item.status == OfflineStatus.FAILED) {
+                  IconButton(onClick = { onRetry(item) }) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Retry download")
+                  }
+                }
+                IconButton(onClick = { onDelete(item.localKey) }) {
+                  Icon(Icons.Rounded.Delete, contentDescription = "Remove offline")
+                }
+              }
+
+              if (item.status == OfflineStatus.DOWNLOADING || item.status == OfflineStatus.QUEUED) {
+                LinearProgressIndicator(
+                  progress = { (item.progressPercent / 100f).coerceIn(0.05f, 1f) },
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp),
+                  color = MaterialTheme.colorScheme.primary
+                )
+              }
+            }
           }
         }
       }
@@ -272,6 +296,9 @@ fun StatsOverlay(
   onChangePeriod: (String) -> Unit,
   onBack: () -> Unit
 ) {
+  val lowEnd = rememberIsLowEndDevice()
+  val periodKeys = remember { listOf("month", "year", "all") }
+
   SwipeBackContainer(onBack = onBack) {
     Column(
       modifier = Modifier
@@ -298,73 +325,85 @@ fun StatsOverlay(
         }
       }
 
-      if (stats == null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          CircularProgressIndicator()
-        }
-      } else {
-        LazyColumn(
-          modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(16.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-          item {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-              StatMetricCard("Plays", stats.totalPlays.toString(), Modifier.weight(1f))
-              StatMetricCard("Songs", stats.uniqueSongs.toString(), Modifier.weight(1f))
-              StatMetricCard("Minutes", stats.minutes.toString(), Modifier.weight(1f))
-            }
+      AnimatedContent(
+        targetState = period,
+        transitionSpec = {
+          val forward = periodKeys.indexOf(targetState) >= periodKeys.indexOf(initialState)
+          bidirectionalHorizontalSpec(forward = forward, lowEnd = lowEnd)
+        },
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth(),
+        label = "stats_period_transition"
+      ) { _ ->
+        if (stats == null) {
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
           }
-
-          item {
-            Text("Top Songs", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 6.dp))
-          }
-          items(stats.songs, key = { "song_${it.id}" }) { s ->
-            Surface(
-              shape = RoundedCornerShape(16.dp),
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
+        } else {
+          LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            item {
               Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
               ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  Text(s.artist ?: "Unknown", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                StatusPillBadge(text = "${s.plays} plays")
+                StatMetricCard("Plays", stats.totalPlays.toString(), Modifier.weight(1f))
+                StatMetricCard("Songs", stats.uniqueSongs.toString(), Modifier.weight(1f))
+                StatMetricCard("Minutes", stats.minutes.toString(), Modifier.weight(1f))
               }
             }
-          }
 
-          item {
-            Text("Top Artists", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 6.dp))
-          }
-          items(stats.artists, key = { "artist_${it.artist}" }) { a ->
-            Surface(
-              shape = RoundedCornerShape(16.dp),
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            item {
+              Text("Top Songs", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 6.dp))
+            }
+            items(stats.songs, key = { "song_${it.id}" }) { s ->
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
               ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(a.artist.ifBlank { "Unknown" }, style = MaterialTheme.typography.titleMedium)
-                  Text("${a.songs} tracks", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(s.artist ?: "Unknown", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+                  StatusPillBadge(text = "${s.plays} plays")
                 }
-                StatusPillBadge(text = "${a.plays} plays")
+              }
+            }
+
+            item {
+              Text("Top Artists", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 6.dp))
+            }
+            items(stats.artists, key = { "artist_${it.artist}" }) { a ->
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+              ) {
+                Row(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(a.artist.ifBlank { "Unknown" }, style = MaterialTheme.typography.titleMedium)
+                    Text("${a.songs} tracks", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+                  StatusPillBadge(text = "${a.plays} plays")
+                }
               }
             }
           }
@@ -406,6 +445,7 @@ fun WatchPartyLobbyOverlay(
 ) {
   var roomCode by rememberSaveable { mutableStateOf("") }
   var chatDraft by rememberSaveable { mutableStateOf("") }
+  val lowEnd = rememberIsLowEndDevice()
 
   SwipeBackContainer(onBack = onBack) {
     Column(
@@ -421,177 +461,189 @@ fun WatchPartyLobbyOverlay(
         onBack = onBack
       )
 
-      if (activeParty != null) {
-        Column(
-          modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-          Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.primaryContainer
-          ) {
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Column {
-                Text("Room Code: ${activeParty.code}", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                  text = "${activeParty.members.size} connected • Host: ${activeParty.hostName.orEmpty()}",
-                  style = MaterialTheme.typography.bodyMedium
-                )
-              }
-              OutlinedButton(onClick = onLeaveParty) {
-                Text("Leave")
-              }
-            }
-          }
-
-          LazyColumn(
+      AnimatedContent(
+        targetState = activeParty,
+        contentKey = { it != null },
+        transitionSpec = {
+          bidirectionalHorizontalSpec(forward = targetState != null, lowEnd = lowEnd)
+        },
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth(),
+        label = "watch_party_room_transition"
+      ) { party ->
+        if (party != null) {
+          Column(
             modifier = Modifier
-              .weight(1f)
-              .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+              .fillMaxSize()
+              .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
           ) {
-            items(activeParty.chat, key = { it.id }) { msg ->
-              Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface
-              ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                  if (msg.user != "SYS") {
-                    Text(
-                      msg.user,
-                      style = MaterialTheme.typography.labelSmall,
-                      fontWeight = FontWeight.Bold,
-                      color = MaterialTheme.colorScheme.primary
-                    )
-                  }
-                  Text(msg.text, style = MaterialTheme.typography.bodyMedium)
-                }
-              }
-            }
-          }
-
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            OutlinedTextField(
-              value = chatDraft,
-              onValueChange = { chatDraft = it },
-              placeholder = { Text("Chat with party...") },
-              singleLine = true,
-              modifier = Modifier.weight(1f)
-            )
-            IconButton(
-              onClick = {
-                if (chatDraft.isNotBlank()) {
-                  onSendChat(chatDraft)
-                  chatDraft = ""
-                }
-              }
-            ) {
-              Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send message")
-            }
-          }
-        }
-      } else {
-        LazyColumn(
-          modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(16.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-          item {
             Surface(
-              shape = RoundedCornerShape(22.dp),
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+              shape = RoundedCornerShape(20.dp),
+              color = MaterialTheme.colorScheme.primaryContainer
             ) {
-              Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
               ) {
-                Text("Join a Room", style = MaterialTheme.typography.titleLarge)
-                OutlinedTextField(
-                  value = roomCode,
-                  onValueChange = { roomCode = it.uppercase().take(6) },
-                  label = { Text("6-Character Room Code") },
-                  placeholder = { Text("e.g. X7K9M2") },
-                  singleLine = true,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("party_code_input")
-                )
-                if (!partyError.isNullOrBlank()) {
-                  Text(partyError, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                Column {
+                  Text("Room Code: ${party.code}", style = MaterialTheme.typography.headlineMedium)
+                  Text(
+                    text = "${party.members.size} connected • Host: ${party.hostName.orEmpty()}",
+                    style = MaterialTheme.typography.bodyMedium
+                  )
                 }
-                Button(
-                  onClick = { onJoinParty(roomCode) },
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("join_party_button")
-                ) {
-                  Text("Join Watch Party")
+                OutlinedButton(onClick = onLeaveParty) {
+                  Text("Leave")
                 }
               }
             }
-          }
 
-          if (recentVideos.isNotEmpty()) {
-            item { Text("Host a Video Watch Party", style = MaterialTheme.typography.titleLarge) }
-            items(recentVideos.take(6), key = { "wp_v_${it.id}" }) { vid ->
-              Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(16.dp))
-                  .clickable { onCreateParty(vid.id, vid.title, "video") }
-              ) {
-                Row(
-                  modifier = Modifier.padding(12.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(10.dp)
+            LazyColumn(
+              modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+              verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              items(party.chat, key = { it.id }) { msg ->
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color = MaterialTheme.colorScheme.surface
                 ) {
-                  Icon(Icons.Rounded.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                  Text(vid.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  StatusPillBadge(text = "Host")
-                }
-              }
-            }
-          }
-
-          if (recentSongs.isNotEmpty()) {
-            item { Text("Host a Music Listening Party", style = MaterialTheme.typography.titleLarge) }
-            items(recentSongs.take(6), key = { "wp_a_${it.id}" }) { song ->
-              Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(16.dp))
-                  .clickable { onCreateParty(song.id, song.title, "audio") }
-              ) {
-                Row(
-                  modifier = Modifier.padding(12.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                  Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist ?: "Unknown", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    if (msg.user != "SYS") {
+                      Text(
+                        msg.user,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                      )
+                    }
+                    Text(msg.text, style = MaterialTheme.typography.bodyMedium)
                   }
-                  StatusPillBadge(text = "Host")
+                }
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              OutlinedTextField(
+                value = chatDraft,
+                onValueChange = { chatDraft = it },
+                placeholder = { Text("Chat with party...") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+              )
+              IconButton(
+                onClick = {
+                  if (chatDraft.isNotBlank()) {
+                    onSendChat(chatDraft)
+                    chatDraft = ""
+                  }
+                }
+              ) {
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send message")
+              }
+            }
+          }
+        } else {
+          LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            item {
+              Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+              ) {
+                Column(
+                  modifier = Modifier.padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                  Text("Join a Room", style = MaterialTheme.typography.titleLarge)
+                  OutlinedTextField(
+                    value = roomCode,
+                    onValueChange = { roomCode = it.uppercase().take(6) },
+                    label = { Text("6-Character Room Code") },
+                    placeholder = { Text("e.g. X7K9M2") },
+                    singleLine = true,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("party_code_input")
+                  )
+                  if (!partyError.isNullOrBlank()) {
+                    Text(partyError, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                  }
+                  Button(
+                    onClick = { onJoinParty(roomCode) },
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("join_party_button")
+                  ) {
+                    Text("Join Watch Party")
+                  }
+                }
+              }
+            }
+
+            if (recentVideos.isNotEmpty()) {
+              item { Text("Host a Video Watch Party", style = MaterialTheme.typography.titleLarge) }
+              items(recentVideos.take(6), key = { "wp_v_${it.id}" }) { vid ->
+                Surface(
+                  shape = RoundedCornerShape(16.dp),
+                  color = MaterialTheme.colorScheme.surface,
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { onCreateParty(vid.id, vid.title, "video") }
+                ) {
+                  Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
+                    Icon(Icons.Rounded.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text(vid.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    StatusPillBadge(text = "Host")
+                  }
+                }
+              }
+            }
+
+            if (recentSongs.isNotEmpty()) {
+              item { Text("Host a Music Listening Party", style = MaterialTheme.typography.titleLarge) }
+              items(recentSongs.take(6), key = { "wp_a_${it.id}" }) { song ->
+                Surface(
+                  shape = RoundedCornerShape(16.dp),
+                  color = MaterialTheme.colorScheme.surface,
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { onCreateParty(song.id, song.title, "audio") }
+                ) {
+                  Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      Text(song.artist ?: "Unknown", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    StatusPillBadge(text = "Host")
+                  }
                 }
               }
             }

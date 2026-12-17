@@ -9,6 +9,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,6 +88,8 @@ import com.example.ui.components.PushOverDrawerLayout
 import com.example.ui.components.QuickMenuAction
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.TabShortcut
+import com.example.ui.components.bidirectionalHorizontalSpec
+import com.example.ui.components.rememberIsLowEndDevice
 import com.example.ui.components.rememberTactileNestedScroll
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BooksTabContent
@@ -132,39 +148,48 @@ private fun PiFlixRootApp(viewModel: PiFlixViewModel = viewModel()) {
   }
 
   PiFlixTheme(themeMode = session.themeMode) {
+    val lowEnd = rememberIsLowEndDevice()
     Box(modifier = Modifier.fillMaxSize()) {
-      if (!session.isAuthenticated) {
-        AuthScreen(
-          initialServerUrl = session.baseUrl,
-          savedServers = session.savedServers,
-          themeMode = session.themeMode,
-          isLoading = uiState.isAuthLoading,
-          isCheckingServer = uiState.isCheckingServer,
-          serverStatus = uiState.serverStatus,
-          errorMessage = uiState.authError,
-          noticeMessage = uiState.authNotice,
-          onCheckServer = { url -> viewModel.checkServer(url) },
-          onLogin = { url, user, pass -> viewModel.login(url, user, pass) },
-          onRegister = { url, user, pass -> viewModel.registerAccount(url, user, pass) },
-          onVerifyWebCookie = { url, cookie -> viewModel.completeWebLogin(url, cookie) },
-          onSelectSavedServer = { profile -> viewModel.switchServer(profile) },
-          onCycleThemeMode = {
-            val next = when (session.themeMode) {
-              ThemeMode.SYSTEM -> ThemeMode.DARK
-              ThemeMode.DARK -> ThemeMode.LIGHT
-              ThemeMode.LIGHT -> ThemeMode.SYSTEM
+      AnimatedContent(
+        targetState = session.isAuthenticated,
+        transitionSpec = {
+          bidirectionalHorizontalSpec(forward = targetState, lowEnd = lowEnd)
+        },
+        label = "root_auth_transition"
+      ) { authenticated ->
+        if (!authenticated) {
+          AuthScreen(
+            initialServerUrl = session.baseUrl,
+            savedServers = session.savedServers,
+            themeMode = session.themeMode,
+            isLoading = uiState.isAuthLoading,
+            isCheckingServer = uiState.isCheckingServer,
+            serverStatus = uiState.serverStatus,
+            errorMessage = uiState.authError,
+            noticeMessage = uiState.authNotice,
+            onCheckServer = { url -> viewModel.checkServer(url) },
+            onLogin = { url, user, pass -> viewModel.login(url, user, pass) },
+            onRegister = { url, user, pass -> viewModel.registerAccount(url, user, pass) },
+            onVerifyWebCookie = { url, cookie -> viewModel.completeWebLogin(url, cookie) },
+            onSelectSavedServer = { profile -> viewModel.switchServer(profile) },
+            onCycleThemeMode = {
+              val next = when (session.themeMode) {
+                ThemeMode.SYSTEM -> ThemeMode.DARK
+                ThemeMode.DARK -> ThemeMode.LIGHT
+                ThemeMode.LIGHT -> ThemeMode.SYSTEM
+              }
+              viewModel.setThemeMode(next)
             }
-            viewModel.setThemeMode(next)
-          }
-        )
-      } else {
-        PiFlixMainExperience(
-          viewModel = viewModel,
-          session = session,
-          uiState = uiState,
-          playerState = playerState,
-          offlineItems = offlineItems
-        )
+          )
+        } else {
+          PiFlixMainExperience(
+            viewModel = viewModel,
+            session = session,
+            uiState = uiState,
+            playerState = playerState,
+            offlineItems = offlineItems
+          )
+        }
       }
 
       PiFlixIntroSplash(
@@ -392,6 +417,7 @@ private fun PiFlixMainExperience(
           CollapsingEditorialHeader(
             title = pageTitle,
             subtitle = pageSubtitle,
+            pageIndex = pagerState.currentPage,
             collapseFraction = { headerCollapse.floatValue },
             onOpenDrawer = { isDrawerOpen = true },
             trailingContent = {
@@ -517,13 +543,21 @@ private fun PiFlixMainExperience(
       }
 
       // Floating Mini-Player + Floating Pill Bottom Bar
+      val lowEnd = rememberIsLowEndDevice()
       Column(
         modifier = Modifier
           .align(Alignment.BottomCenter)
           .fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        if (!isSearchOpen) {
+        val showMiniPlayer = !isSearchOpen && playerState.currentTrack != null
+        AnimatedVisibility(
+          visible = showMiniPlayer,
+          enter = slideInVertically(tween(if (lowEnd) 140 else 200, easing = FastOutSlowInEasing)) { it / 2 } +
+            fadeIn(tween(if (lowEnd) 140 else 180)),
+          exit = slideOutVertically(tween(if (lowEnd) 110 else 160, easing = FastOutSlowInEasing)) { it / 2 } +
+            fadeOut(tween(if (lowEnd) 110 else 150))
+        ) {
           MiniPlayerPill(
             playerState = playerState,
             progressFlow = viewModel.playbackProgress,
@@ -532,7 +566,9 @@ private fun PiFlixMainExperience(
             onSkipNext = { viewModel.playerHolder.skipNext() },
             onExpand = { viewModel.openNowPlaying() }
           )
+        }
 
+        if (!isSearchOpen) {
           FloatingPillNavBar(
             tabs = tabs,
             selectedIndex = pagerState.currentPage,
@@ -589,123 +625,179 @@ private fun PiFlixMainExperience(
         )
       }
 
-      // Active Detail Overlays (Pattern 10 Swipe-Back Anywhere + Full-screen Cinema/Reader)
-      when (val overlay = uiState.activeOverlay) {
-        ActiveOverlay.None -> Unit
+      // Active Detail Overlays (Pattern 10 Swipe-Back Anywhere + Bidirectional Push/Pop & Sheet Transitions)
+      AnimatedContent(
+        targetState = uiState.activeOverlay,
+        contentKey = { overlayKey(it) },
+        transitionSpec = {
+          val enterMs = if (lowEnd) 150 else 210
+          val exitMs = if (lowEnd) 120 else 170
+          when {
+            targetState is ActiveOverlay.None && initialState is ActiveOverlay.NowPlaying -> {
+              EnterTransition.None togetherWith
+                (slideOutVertically(tween(exitMs, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(exitMs)))
+            }
+            targetState is ActiveOverlay.NowPlaying && initialState is ActiveOverlay.None -> {
+              (slideInVertically(tween(enterMs, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(enterMs))) togetherWith
+                ExitTransition.None
+            }
+            targetState is ActiveOverlay.None -> {
+              EnterTransition.None togetherWith
+                (slideOutHorizontally(tween(exitMs, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(exitMs)))
+            }
+            initialState is ActiveOverlay.None -> {
+              (slideInHorizontally(tween(enterMs, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(enterMs))) togetherWith
+                ExitTransition.None
+            }
+            else -> {
+              val forward = overlayDepth(targetState) >= overlayDepth(initialState)
+              bidirectionalHorizontalSpec(forward = forward, lowEnd = lowEnd)
+            }
+          }.using(SizeTransform(clip = false))
+        },
+        label = "active_overlay_transition"
+      ) { overlay ->
+        when (overlay) {
+          ActiveOverlay.None -> Unit
 
-        ActiveOverlay.NowPlaying -> NowPlayingSheet(
-          playerState = playerState,
-          progressFlow = viewModel.playbackProgress,
-          activeParty = uiState.activeParty,
-          offlineMap = offlineMap,
-          onTogglePlayPause = { viewModel.playerHolder.togglePlayPause() },
-          onSeekTo = { viewModel.playerHolder.seekTo(it) },
-          onSkipNext = { viewModel.playerHolder.skipNext() },
-          onSkipPrev = { viewModel.playerHolder.skipPrev() },
-          onToggleShuffle = { viewModel.playerHolder.toggleShuffle() },
-          onCycleRepeat = { viewModel.playerHolder.cycleRepeatMode() },
-          onToggleFavorite = { viewModel.playerHolder.toggleFavoriteCurrent() },
-          onToggleAutoMix = { viewModel.playerHolder.toggleAutoMix() },
-          onToggleVibeMode = { viewModel.playerHolder.toggleVibeMode() },
-          onToggleNormalize = { viewModel.setNormalizeVolume(!playerState.normalizeVolume) },
-          onRefreshLyrics = { viewModel.playerHolder.refreshLyrics() },
-          onPlayQueueIndex = { viewModel.playerHolder.playQueueItem(it) },
-          onRemoveQueueIndex = { viewModel.playerHolder.removeFromQueue(it) },
-          onSaveQueueAsPlaylist = { viewModel.saveQueueAsPlaylist(it) },
-          onDownloadTrack = { viewModel.downloadMediaOffline(it) },
-          onStartMusicParty = { track, pos -> viewModel.createWatchParty(track.id, track.title, "audio", pos) },
-          onOpenWatchPartyChat = { viewModel.openWatchPartyLobby() },
-          onClose = { viewModel.closeOverlay() }
-        )
+          ActiveOverlay.NowPlaying -> NowPlayingSheet(
+            playerState = playerState,
+            progressFlow = viewModel.playbackProgress,
+            activeParty = uiState.activeParty,
+            offlineMap = offlineMap,
+            onTogglePlayPause = { viewModel.playerHolder.togglePlayPause() },
+            onSeekTo = { viewModel.playerHolder.seekTo(it) },
+            onSkipNext = { viewModel.playerHolder.skipNext() },
+            onSkipPrev = { viewModel.playerHolder.skipPrev() },
+            onToggleShuffle = { viewModel.playerHolder.toggleShuffle() },
+            onCycleRepeat = { viewModel.playerHolder.cycleRepeatMode() },
+            onToggleFavorite = { viewModel.playerHolder.toggleFavoriteCurrent() },
+            onToggleAutoMix = { viewModel.playerHolder.toggleAutoMix() },
+            onToggleVibeMode = { viewModel.playerHolder.toggleVibeMode() },
+            onToggleNormalize = { viewModel.setNormalizeVolume(!playerState.normalizeVolume) },
+            onRefreshLyrics = { viewModel.playerHolder.refreshLyrics() },
+            onPlayQueueIndex = { viewModel.playerHolder.playQueueItem(it) },
+            onRemoveQueueIndex = { viewModel.playerHolder.removeFromQueue(it) },
+            onSaveQueueAsPlaylist = { viewModel.saveQueueAsPlaylist(it) },
+            onDownloadTrack = { viewModel.downloadMediaOffline(it) },
+            onStartMusicParty = { track, pos -> viewModel.createWatchParty(track.id, track.title, "audio", pos) },
+            onOpenWatchPartyChat = { viewModel.openWatchPartyLobby() },
+            onClose = { viewModel.closeOverlay() }
+          )
 
-        is ActiveOverlay.SmartMix -> SmartMixDetailOverlay(
-          title = overlay.title,
-          detail = uiState.smartMixDetail,
-          currentPlayingId = playerState.currentTrack?.id,
-          favoriteIds = favIds,
-          offlineMap = offlineMap,
-          onPlayQueue = { tracks, idx -> viewModel.playerHolder.playQueue(tracks, idx) },
-          onToggleFavorite = { viewModel.toggleFavorite(it) },
-          onDownload = { viewModel.downloadMediaOffline(it) },
-          onBack = { viewModel.closeOverlay() }
-        )
+          is ActiveOverlay.SmartMix -> SmartMixDetailOverlay(
+            title = overlay.title,
+            detail = uiState.smartMixDetail,
+            currentPlayingId = playerState.currentTrack?.id,
+            favoriteIds = favIds,
+            offlineMap = offlineMap,
+            onPlayQueue = { tracks, idx -> viewModel.playerHolder.playQueue(tracks, idx) },
+            onToggleFavorite = { viewModel.toggleFavorite(it) },
+            onDownload = { viewModel.downloadMediaOffline(it) },
+            onBack = { viewModel.closeOverlay() }
+          )
 
-        is ActiveOverlay.Playlist -> PlaylistDetailOverlay(
-          title = overlay.title,
-          detail = uiState.playlistDetail,
-          currentPlayingId = playerState.currentTrack?.id,
-          favoriteIds = favIds,
-          offlineMap = offlineMap,
-          onPlayQueue = { tracks, idx -> viewModel.playerHolder.playQueue(tracks, idx) },
-          onToggleFavorite = { viewModel.toggleFavorite(it) },
-          onRemoveTrack = { plId, trId -> viewModel.removeTrackFromPlaylist(plId, trId) },
-          onDeletePlaylist = { viewModel.deletePlaylist(it) },
-          onDownload = { viewModel.downloadMediaOffline(it) },
-          onDownloadPlaylist = { viewModel.downloadPlaylistOffline(it) },
-          onBack = { viewModel.closeOverlay() }
-        )
+          is ActiveOverlay.Playlist -> PlaylistDetailOverlay(
+            title = overlay.title,
+            detail = uiState.playlistDetail,
+            currentPlayingId = playerState.currentTrack?.id,
+            favoriteIds = favIds,
+            offlineMap = offlineMap,
+            onPlayQueue = { tracks, idx -> viewModel.playerHolder.playQueue(tracks, idx) },
+            onToggleFavorite = { viewModel.toggleFavorite(it) },
+            onRemoveTrack = { plId, trId -> viewModel.removeTrackFromPlaylist(plId, trId) },
+            onDeletePlaylist = { viewModel.deletePlaylist(it) },
+            onDownload = { viewModel.downloadMediaOffline(it) },
+            onDownloadPlaylist = { viewModel.downloadPlaylistOffline(it) },
+            onBack = { viewModel.closeOverlay() }
+          )
 
-        is ActiveOverlay.Series -> SeriesDetailOverlay(
-          showTitle = overlay.showTitle,
-          episodes = uiState.seriesEpisodes,
-          offlineMap = offlineMap,
-          onPlayEpisode = { ep ->
-            viewModel.openVideoPlayer(ep.id, ep.title, 0.0, overlay.showTitle)
-          },
-          onMarkWatched = { id, watched -> viewModel.markEpisodeWatched(id, watched, overlay.showTitle) },
-          onMarkSeasonWatched = { season, watched -> viewModel.markSeasonWatched(overlay.showTitle, season, watched) },
-          onDownloadEpisode = { viewModel.downloadMediaOffline(it) },
-          onStartWatchParty = { ep -> viewModel.createWatchParty(ep.id, ep.title, "video") },
-          onBack = { viewModel.closeOverlay() }
-        )
+          is ActiveOverlay.Series -> SeriesDetailOverlay(
+            showTitle = overlay.showTitle,
+            episodes = uiState.seriesEpisodes,
+            offlineMap = offlineMap,
+            onPlayEpisode = { ep ->
+              viewModel.openVideoPlayer(ep.id, ep.title, 0.0, overlay.showTitle)
+            },
+            onMarkWatched = { id, watched -> viewModel.markEpisodeWatched(id, watched, overlay.showTitle) },
+            onMarkSeasonWatched = { season, watched -> viewModel.markSeasonWatched(overlay.showTitle, season, watched) },
+            onDownloadEpisode = { viewModel.downloadMediaOffline(it) },
+            onStartWatchParty = { ep -> viewModel.createWatchParty(ep.id, ep.title, "video") },
+            onBack = { viewModel.closeOverlay() }
+          )
 
-        is ActiveOverlay.VideoPlayer -> VideoPlayerScreen(
-          itemId = overlay.itemId,
-          title = overlay.title,
-          startAtSec = overlay.startAtSec,
-          subtitles = uiState.videoSubtitles,
-          nextEpisode = uiState.videoNextEpisode,
-          activeParty = uiState.activeParty,
-          resolveStreamUri = { id -> viewModel.resolveVideoPlaybackUri(id) },
-          onSaveProgress = { id, pos, dur, fin -> viewModel.saveVideoProgress(id, pos, dur, fin) },
-          onPlayNextEpisode = { nxt ->
-            viewModel.openVideoPlayer(nxt.id, nxt.title, 0.0, overlay.showTitle, overlay.partyCode)
-          },
-          onCreateParty = { id, t, pos -> viewModel.createWatchParty(id, t, "video", pos) },
-          onSyncPartyHost = { playing, pos, rate -> viewModel.syncPartyPlaybackAsHost(playing, pos, rate) },
-          onSendPartyChat = { msg -> viewModel.sendPartyChat(msg) },
-          onLeaveParty = { viewModel.leaveWatchParty() },
-          onBack = { viewModel.closeOverlay() }
-        )
+          is ActiveOverlay.VideoPlayer -> VideoPlayerScreen(
+            itemId = overlay.itemId,
+            title = overlay.title,
+            startAtSec = overlay.startAtSec,
+            subtitles = uiState.videoSubtitles,
+            nextEpisode = uiState.videoNextEpisode,
+            activeParty = uiState.activeParty,
+            resolveStreamUri = { id -> viewModel.resolveVideoPlaybackUri(id) },
+            onSaveProgress = { id, pos, dur, fin -> viewModel.saveVideoProgress(id, pos, dur, fin) },
+            onPlayNextEpisode = { nxt ->
+              viewModel.openVideoPlayer(nxt.id, nxt.title, 0.0, overlay.showTitle, overlay.partyCode)
+            },
+            onCreateParty = { id, t, pos -> viewModel.createWatchParty(id, t, "video", pos) },
+            onSyncPartyHost = { playing, pos, rate -> viewModel.syncPartyPlaybackAsHost(playing, pos, rate) },
+            onSendPartyChat = { msg -> viewModel.sendPartyChat(msg) },
+            onLeaveParty = { viewModel.leaveWatchParty() },
+            onBack = { viewModel.closeOverlay() }
+          )
 
-        is ActiveOverlay.BookReader -> PdfReaderOverlay(
-          book = overlay.book,
-          pdfBytes = uiState.activePdfBytes,
-          isLoading = uiState.activePdfLoading,
-          errorMessage = uiState.activePdfError,
-          onSaveProgress = { page, total -> viewModel.saveBookProgress(overlay.book.id, page, total) },
-          onBack = { viewModel.closeOverlay() }
-        )
+          is ActiveOverlay.BookReader -> PdfReaderOverlay(
+            book = overlay.book,
+            pdfBytes = uiState.activePdfBytes,
+            isLoading = uiState.activePdfLoading,
+            errorMessage = uiState.activePdfError,
+            onSaveProgress = { page, total -> viewModel.saveBookProgress(overlay.book.id, page, total) },
+            onBack = { viewModel.closeOverlay() }
+          )
 
-        ActiveOverlay.Stats -> StatsOverlay(
-          period = uiState.statsPeriod,
-          stats = uiState.stats,
-          onChangePeriod = { viewModel.openStats(it) },
-          onBack = { viewModel.closeOverlay() }
-        )
+          ActiveOverlay.Stats -> StatsOverlay(
+            period = uiState.statsPeriod,
+            stats = uiState.stats,
+            onChangePeriod = { viewModel.openStats(it) },
+            onBack = { viewModel.closeOverlay() }
+          )
 
-        ActiveOverlay.WatchPartyLobby -> WatchPartyLobbyOverlay(
-          activeParty = uiState.activeParty,
-          partyError = uiState.partyError,
-          recentVideos = uiState.videoItems.filter { !it.isSeries },
-          recentSongs = uiState.audioTracks,
-          onJoinParty = { code -> viewModel.joinWatchParty(code) },
-          onCreateParty = { id, t, type -> viewModel.createWatchParty(id, t, type) },
-          onSendChat = { msg -> viewModel.sendPartyChat(msg) },
-          onLeaveParty = { viewModel.leaveWatchParty() },
-          onBack = { viewModel.closeOverlay() }
-        )
+          ActiveOverlay.WatchPartyLobby -> WatchPartyLobbyOverlay(
+            activeParty = uiState.activeParty,
+            partyError = uiState.partyError,
+            recentVideos = uiState.videoItems.filter { !it.isSeries },
+            recentSongs = uiState.audioTracks,
+            onJoinParty = { code -> viewModel.joinWatchParty(code) },
+            onCreateParty = { id, t, type -> viewModel.createWatchParty(id, t, type) },
+            onSendChat = { msg -> viewModel.sendPartyChat(msg) },
+            onLeaveParty = { viewModel.leaveWatchParty() },
+            onBack = { viewModel.closeOverlay() }
+          )
+        }
       }
     }
   }
+}
+
+private fun overlayKey(overlay: ActiveOverlay): String = when (overlay) {
+  ActiveOverlay.None -> "none"
+  ActiveOverlay.NowPlaying -> "now_playing"
+  is ActiveOverlay.SmartMix -> "smart_${overlay.slug}"
+  is ActiveOverlay.Playlist -> "playlist_${overlay.playlistId}"
+  is ActiveOverlay.Series -> "series_${overlay.showTitle}"
+  is ActiveOverlay.VideoPlayer -> "video_${overlay.itemId}"
+  is ActiveOverlay.BookReader -> "book_${overlay.book.id}"
+  ActiveOverlay.Stats -> "stats"
+  ActiveOverlay.WatchPartyLobby -> "party"
+}
+
+private fun overlayDepth(overlay: ActiveOverlay): Int = when (overlay) {
+  ActiveOverlay.None -> 0
+  ActiveOverlay.NowPlaying,
+  is ActiveOverlay.SmartMix,
+  is ActiveOverlay.Playlist,
+  is ActiveOverlay.Series,
+  is ActiveOverlay.BookReader,
+  ActiveOverlay.Stats,
+  ActiveOverlay.WatchPartyLobby -> 1
+  is ActiveOverlay.VideoPlayer -> 2
 }
